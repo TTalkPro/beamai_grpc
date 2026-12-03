@@ -1,0 +1,11 @@
+// rule: AddSymbol/already-defined-in-other-file (message named like a package)
+// expect: main.proto:3:9: "foo" is already defined in file "dep.proto".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+import "dep.proto";
+message foo { foo.bar.D d = 1; }
+//--- dep.proto
+syntax = "proto3";
+package foo.bar;
+message D {}

@@ -1,0 +1,10 @@
+// rule: BuildMessage/extension-range-overlaps-extension-range
+// expect: main.proto:4:14: Extension range 15 to 30 overlaps with already-defined range 10 to 20.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 10 to 20;
+  extensions 15 to 30;
+}

@@ -1,0 +1,7 @@
+// rule: ValidateProto3Field/group
+// expect: main.proto:3:22: Groups are not supported in proto3 syntax.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message M { optional group G = 1 {} }

@@ -1,0 +1,6 @@
+// rule: ValidateOptions(field)/ctype-allowed-in-2023 (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2023";
+package p;
+message M { string s = 1 [ctype = CORD]; }

@@ -1,0 +1,6 @@
+// rule: ValidateFieldFeatures/utf8-validation-on-string-map (control: allowed, exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2023";
+package p;
+message M { map<string, int32> m = 1 [features.utf8_validation = NONE]; }

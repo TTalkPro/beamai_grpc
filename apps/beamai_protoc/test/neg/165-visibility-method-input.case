@@ -1,0 +1,13 @@
+// rule: CrossLinkMethod/input-type-not-visible
+// expect: main.proto:5:19: Symbol "p.D", defined in "dep.proto"  is not visible from "main.proto". It is explicitly marked 'local' and cannot be accessed outside its own file
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import "dep.proto";
+message Res {}
+service S { rpc R(D) returns (Res); }
+//--- dep.proto
+edition = "2024";
+package p;
+local message D {}

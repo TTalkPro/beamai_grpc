@@ -1,0 +1,10 @@
+// rule: BuildMessage/field-name-reserved
+// expect: main.proto:5:9: Field name "x" is reserved.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  reserved "x";
+  int32 x = 1;
+}

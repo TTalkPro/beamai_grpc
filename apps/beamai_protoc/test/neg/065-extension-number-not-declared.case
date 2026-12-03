@@ -1,0 +1,8 @@
+// rule: CrossLinkField/number-not-in-extension-range
+// expect: main.proto:4:31: "p.A" does not declare 5 as an extension number.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A { extensions 100 to 200; }
+extend A { optional int32 x = 5; }

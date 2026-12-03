@@ -1,0 +1,7 @@
+// rule: ValidateFileFeatures/java_string_check_utf8-under-editions
+// expect: main.proto:1:1: File option java_string_check_utf8 is not allowed under editions. Use the (pb.java).utf8_validation feature to control this behavior.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+option java_string_check_utf8 = true;

@@ -1,0 +1,7 @@
+// rule: CrossLinkField/extendee-not-defined
+// expect: main.proto:3:8: "Missing" is not defined.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+extend Missing { optional int32 x = 100; }

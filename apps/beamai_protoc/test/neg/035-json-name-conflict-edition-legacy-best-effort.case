@@ -1,0 +1,11 @@
+// rule: CheckFieldJsonNameUniqueness/default-vs-default-warning (edition 2023 + json_format LEGACY_BEST_EFFORT)
+// expect: main.proto:6:9: warning: The default JSON name of field "fooBar" ("fooBar") conflicts with the default JSON name of field "foo_bar".
+// expect-exit: 0
+//--- main.proto
+edition = "2023";
+package p;
+option features.json_format = LEGACY_BEST_EFFORT;
+message A {
+  int32 foo_bar = 1;
+  int32 fooBar = 2;
+}

@@ -1,0 +1,7 @@
+// rule: ValidateNamingStyle/enum-value-not-upper-snake
+// expect: main.proto:3:29: Enum value name eOne should be UPPER_SNAKE_CASE (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+enum E { E_UNSPECIFIED = 0; eOne = 1; }

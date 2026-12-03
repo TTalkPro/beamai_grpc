@@ -1,0 +1,11 @@
+// rule: ValidateOptions(enum)/duplicate-value-no-next-available-hint (INT32_MAX)
+// expect: main.proto:5:8: "p.E1" uses the same enum value as "p.E0". If this is intended, set 'option allow_alias = true;' to the enum definition.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+enum E {
+  E0 = 2147483646;
+  E1 = 2147483646;
+  E2 = 2147483647;
+}

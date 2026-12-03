@@ -1,0 +1,7 @@
+// rule: AddImportError/import-not-found
+// expect: missing.proto: File not found.
+// expect: main.proto:2:1: Import "missing.proto" was not found or had errors.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+import "missing.proto";

@@ -1,0 +1,12 @@
+// rule: FindSymbol/option-dependency-types-not-usable
+// expect: main.proto:4:13: "p.D" seems to be defined in "dep.proto", which is not imported by "main.proto".  To use it here, please add the necessary import.
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import option "dep.proto";
+message M { D d = 1; }
+//--- dep.proto
+edition = "2024";
+package p;
+message D {}

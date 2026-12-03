@@ -1,0 +1,7 @@
+// rule: ResolveFeaturesImpl/merge-error-unknown-feature-value (ValidateMergedFeatures)
+// expect: main.proto:3:19: Feature field `field_presence` must resolve to a known value, found FIELD_PRESENCE_UNKNOWN
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { int32 x = 1 [features.field_presence = FIELD_PRESENCE_UNKNOWN]; }

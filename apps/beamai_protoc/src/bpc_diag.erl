@@ -2,15 +2,16 @@
 -moduledoc """
 编译诊断（错误 / 警告）。
 
-统一形状：`#{severity, file, pos, message}`，`pos` 为 `{Line, Col}`（都从 1 起，列按字节计）。
-对外输出格式与 protoc 相同：`file:line:col: error: message`。
+统一形状：`#{severity, file, pos, message}`，`pos` 为 `{Line, Col}`（都从 1 起，列按字节计），
+或 `none`（protoc 没有记录位置的元素，输出成 `file: message`）。
+对外输出格式与 protoc 相同：错误是 `file:line:col: message`，警告是 `file:line:col: warning: message`。
 """.
 
 -export([error/3, warning/3, format/1, format_all/1, errors/1, warnings/1]).
 
 -export_type([diag/0, pos/0, severity/0]).
 
--type pos() :: {pos_integer(), pos_integer()}.
+-type pos() :: {pos_integer(), pos_integer()} | none.
 -type severity() :: error | warning.
 -type diag() :: #{severity := severity(),
                   file := binary(),
@@ -29,19 +30,23 @@ make(Sev, File, Pos, Msg) ->
     #{severity => Sev, file => File, pos => Pos,
       message => unicode:characters_to_binary(Msg)}.
 
--doc "格式化成 `file:line:col: error: message`。".
+-doc "格式化成 protoc 的写法：错误不带前缀，警告带 `warning: `。".
 -spec format(diag()) -> binary().
-format(#{severity := Sev, file := File, pos := {L, C}, message := Msg}) ->
-    iolist_to_binary([File, $:, integer_to_binary(L), $:, integer_to_binary(C), ": ",
-                      atom_to_binary(Sev), ": ", Msg]).
+format(#{severity := Sev, file := File, pos := Pos, message := Msg}) ->
+    Prefix = case Sev of
+                 error -> "";
+                 warning -> "warning: "
+             end,
+    Where = case Pos of
+                none -> [];
+                {L, C} -> [$:, integer_to_binary(L), $:, integer_to_binary(C)]
+            end,
+    iolist_to_binary([File, Where, ": ", Prefix, Msg]).
 
--doc "按文件、位置排序后逐条格式化，每条一行。".
+-doc "按产生的顺序逐条格式化（与 protoc 相同），每条一行。".
 -spec format_all([diag()]) -> binary().
 format_all(Diags) ->
-    Sorted = lists:sort(fun(#{file := F1, pos := P1}, #{file := F2, pos := P2}) ->
-                                {F1, P1} =< {F2, P2}
-                        end, Diags),
-    iolist_to_binary([[format(D), $\n] || D <- Sorted]).
+    iolist_to_binary([[format(D), $\n] || D <- Diags]).
 
 -doc "只取错误。".
 -spec errors([diag()]) -> [diag()].

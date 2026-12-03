@@ -1,0 +1,8 @@
+// rule: ValidateOptions(field)/unverified-lazy-extension
+// expect: main.proto:4:21: Extensions cannot be marked as unverified_lazy.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message M { extensions 100 to 200; }
+extend M { optional M m = 100 [unverified_lazy = true]; }

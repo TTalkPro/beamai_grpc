@@ -1,0 +1,7 @@
+// rule: ResolveFeaturesImpl/features-only-under-editions (proto2 field)
+// expect: main.proto:3:28: Features are only valid under editions.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message M { optional int32 x = 1 [features.field_presence = EXPLICIT]; }

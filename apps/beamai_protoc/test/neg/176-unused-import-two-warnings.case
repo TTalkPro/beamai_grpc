@@ -1,0 +1,19 @@
+// rule: LogUnusedDependency/multiple-unused (ordering)
+// note: order of these warnings is nondeterministic across runs (unused_dependency_ is an absl::flat_hash_set); compare as a multiset
+// expect: main.proto:4:1: warning: Import a.proto is unused.
+// expect: main.proto:3:1: warning: Import b.proto is unused.
+// expect-exit: 0
+//--- main.proto
+syntax = "proto2";
+package p;
+import "b.proto";
+import "a.proto";
+message M {}
+//--- a.proto
+syntax = "proto2";
+package p;
+message A {}
+//--- b.proto
+syntax = "proto2";
+package p;
+message B {}

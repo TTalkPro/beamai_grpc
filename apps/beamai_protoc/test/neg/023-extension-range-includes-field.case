@@ -1,0 +1,11 @@
+// rule: BuildMessage/extension-range-includes-field
+// expect: main.proto:5:14: Extension range 1 to 10 includes field "x" (5).
+// expect: main.proto:5:14: Suggested field numbers for p.A: 11
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  optional int32 x = 5;
+  extensions 1 to 10;
+}

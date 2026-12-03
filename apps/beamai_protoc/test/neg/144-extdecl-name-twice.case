@@ -1,0 +1,12 @@
+// rule: ValidateExtensionDeclaration/full-name-declared-multiple-times
+// expect: main.proto: Extension field name ".p.x" is declared multiple times.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 100 to 199 [
+    declaration = { number: 100, full_name: ".p.x", type: "int32" },
+    declaration = { number: 101, full_name: ".p.x", type: "int32" }
+  ];
+}

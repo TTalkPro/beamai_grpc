@@ -1,0 +1,11 @@
+// rule: BuildEnum/reserved-range-overlap (inclusive ends)
+// expect: main.proto:5:12: Reserved range 5 to 9 overlaps with already-defined range 1 to 5.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E {
+  E_ZERO = 0;
+  reserved 1 to 5;
+  reserved 5 to 9;
+}

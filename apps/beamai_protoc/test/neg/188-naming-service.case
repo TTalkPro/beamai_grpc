@@ -1,0 +1,8 @@
+// rule: ValidateNamingStyle/service-not-titlecase
+// expect: main.proto:4:9: Service name my_service should be TitleCase (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message M {}
+service my_service { rpc Get(M) returns (M); }

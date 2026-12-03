@@ -1,0 +1,11 @@
+// rule: CheckFieldJsonNameUniqueness/custom-vs-default-case-suffix
+// expect: main.proto:5:9: The custom JSON name of field "b" ("Foo") conflicts with the default JSON name of field "Foo".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  int32 Foo = 1;
+  int32 b = 2 [json_name = "Foo"];
+  int32 foo = 3;
+}

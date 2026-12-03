@@ -1,0 +1,9 @@
+// rule: FeatureResolver::ValidateFeatureSupport/warning-without-deprecated
+// expect: main.proto: p.M.x specifies a deprecation warning but is not marked deprecated in any edition.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M {
+  int32 x = 1 [feature_support = { edition_introduced: EDITION_2023, deprecation_warning: "w" }];
+}

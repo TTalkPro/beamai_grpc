@@ -1,0 +1,9 @@
+// rule: CrossLinkMethod/input-type-not-message
+// expect: main.proto:5:19: "E" is not a message type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E { E_UNSPECIFIED = 0; }
+message Res {}
+service S { rpc M(E) returns (Res); }

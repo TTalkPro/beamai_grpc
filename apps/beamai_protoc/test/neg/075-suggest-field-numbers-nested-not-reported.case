@@ -1,0 +1,9 @@
+// rule: SuggestFieldNumbers/only-top-level-messages (nested message gets no suggestion)
+// expect: main.proto:4:25: Field numbers must be positive integers.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  message B { int32 x = 0; }
+}

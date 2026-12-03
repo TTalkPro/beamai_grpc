@@ -1,0 +1,7 @@
+// rule: BuildEnum/enum-no-values
+// expect: main.proto:3:6: Enums must contain at least one value.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+enum E {}

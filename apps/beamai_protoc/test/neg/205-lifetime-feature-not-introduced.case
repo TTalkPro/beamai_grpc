@@ -1,0 +1,7 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/not-introduced-yet (default_symbol_visibility in 2023)
+// expect: main.proto:2:1: google.protobuf.FeatureSet.default_symbol_visibility wasn't introduced until edition 2024 and can't be used in edition 2023
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+option features.default_symbol_visibility = EXPORT_ALL;

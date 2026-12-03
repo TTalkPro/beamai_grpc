@@ -1,0 +1,8 @@
+// rule: CrossLinkMethod/output-type-not-message
+// expect: main.proto:4:33: "S" is not a message type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message Req {}
+service S { rpc M(Req) returns (S); }

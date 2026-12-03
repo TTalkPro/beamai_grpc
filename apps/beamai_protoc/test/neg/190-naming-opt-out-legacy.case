@@ -1,0 +1,7 @@
+// rule: ValidateNamingStyle/opt-out-style-legacy (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2024";
+package p;
+option features.enforce_naming_style = STYLE_LEGACY;
+message foo_bar { int32 BadName = 1; }

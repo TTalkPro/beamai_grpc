@@ -1,0 +1,7 @@
+// rule: ValidateOptions(field)/ctype-in-edition-2024
+// expect: main.proto:3:13: ctype option is not allowed under edition 2024 and beyond. Use the feature string_type = VIEW|CORD|STRING|... instead.
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message M { string s = 1 [ctype = CORD]; }

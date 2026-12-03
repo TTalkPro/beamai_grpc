@@ -1,0 +1,13 @@
+// rule: ValidateOptions(field)/lite-extension-of-non-lite-type
+// expect: main.proto:5:8: Extensions to non-lite types can only be declared in non-lite files.  Note that you cannot extend a non-lite type to contain a lite type, but the reverse is allowed.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+option optimize_for = LITE_RUNTIME;
+import "dep.proto";
+extend A { optional int32 x = 100; }
+//--- dep.proto
+syntax = "proto2";
+package p;
+message A { extensions 100 to 200; }

@@ -1,0 +1,6 @@
+// rule: BuildFileImpl/exceeds-maximum-package-depth (binary limit: >100 dots; source main says >64)
+// expect: main.proto:2:1: Exceeds Maximum Package Depth
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p.p;

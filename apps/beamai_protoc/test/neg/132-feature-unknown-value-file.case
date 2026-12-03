@@ -1,0 +1,7 @@
+// rule: ResolveFeaturesImpl/merge-error-unknown-feature-value (file, EDITIONS location)
+// expect: main.proto:1:1: Feature field `enum_type` must resolve to a known value, found ENUM_TYPE_UNKNOWN
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+option features.enum_type = ENUM_TYPE_UNKNOWN;

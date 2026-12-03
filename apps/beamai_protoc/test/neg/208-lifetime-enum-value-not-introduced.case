@@ -1,0 +1,17 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/enum-value-not-introduced (custom option enum value)
+// expect: main.proto:2:1: p.L_NEW wasn't introduced until edition 2024 and can't be used in edition 2023
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+import "opt.proto";
+option (lvl) = L_NEW;
+//--- opt.proto
+edition = "2023";
+package p;
+import "google/protobuf/descriptor.proto";
+enum Level {
+  L_UNSPECIFIED = 0;
+  L_NEW = 1 [feature_support = { edition_introduced: EDITION_2024 }];
+}
+extend google.protobuf.FileOptions { Level lvl = 50000; }

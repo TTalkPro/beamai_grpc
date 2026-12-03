@@ -9,7 +9,7 @@
 - **以 `descriptor.proto` 为准**：内部 IR 就是 FileDescriptorProto 的结构，再附加解析后的特性。protoc 能输出的 descriptor，我们都能输出同样的内容，这样才能逐字段对拍。
 - **语义只看特性，不看 syntax**：proto2/proto3 在特性解析阶段换算成等价的特性集。之后的校验和代码生成只读解析后的特性，不再判断 `syntax`。
 - **错误要全**：一次编译尽量收集全部错误，统一格式为 `file:line:col: error|warning: message`。
-- **支持窗口**：最低 `EDITION_PROTO2`，最高 `EDITION_2024`。`EDITION_2026` 和 `EDITION_UNSTABLE` 只在打开 `experimental_editions` 选项后才接受。
+- **支持窗口**：最低 `EDITION_PROTO2`，最高 `EDITION_2026`（与 protoc 36.2 的 `ProtocMaximumEdition` 一致；Edition 2026 随 36.x 于 2026 Q3 发布）。`EDITION_UNSTABLE` 只在打开 `experimental_editions` 选项后才接受。
 
 ## 2. 流水线与模块
 
@@ -19,19 +19,19 @@
   ▼
   │ bpc_parse           递归下降：每个文件一棵 AST
   ▼
-  │ bpc_imports         import 图：查找路径、public/weak/option、成环检测
+  │ bpc_imports         查找路径、内置 proto 目录、读文件并解析
   ▼
-  │ bpc_symbols         符号表：全限定名 → 定义；重名检测
-  │ bpc_resolve         类型引用解析（C++ 作用域规则）；extend 目标；可见性（2024）
-  ▼
-  │ bpc_options         选项解释：内置选项 + 自定义选项（扩展），聚合值解析
-  │ bpc_textfmt         text format 子集（只服务聚合值）
-  ▼
-  │ bpc_features        特性解析：edition 缺省值 → 逐级继承合并
-  ▼
-  │ bpc_validate        语义校验（§6）
-  ▼
-  │ bpc_ir              生成 IR：FileDescriptorProto 形态的 map + resolved features
+  │ bpc_front           总控：照 protoc BuildFile 深度优先，先建依赖再建本文件；
+  │                     每个文件的阶段顺序、闸门（前一步有错就不做后一步）与 protoc 相同
+  │   bpc_ir              AST → IR（FileDescriptorProto 形态的 map），类型名照原样
+  │   bpc_build           build 阶段：按 descriptor 数组顺序登记符号 + 同期检查
+  │   bpc_symbols         符号表：全限定名 → 定义；重名检测；C++ 作用域查找
+  │   bpc_link            cross-link：解析类型 / extendee / rpc 类型、可见性、字段号查重
+  │   bpc_options         选项解释：内置选项 + 自定义选项（扩展），聚合值解析
+  │     bpc_textfmt         text format 子集（只服务聚合值）
+  │   bpc_features        特性解析：edition 缺省值 → 逐级继承合并；生命周期校验
+  │   bpc_validate        语义校验（§6）：ValidateOptions、map 冲突、命名、上限、可见性规则
+  │   bpc_locs            源码位置表（IR 不带位置，诊断从这里取 protoc 报的那个 token）
   ▼
   │ bpc_gen_erl         代码生成总控：module / hrl
   │   bpc_gen_types       -type 声明
@@ -122,7 +122,7 @@ option     #{kind => option, name => [{simple, Bin} | {ext, Bin}], value, pos}
 - 成环报错，并给出环路径。
 - 未使用的 import 报警告（protoc 也是这样）。
 
-### 5.2 名字解析（bpc_symbols / bpc_resolve）
+### 5.2 名字解析（bpc_symbols / bpc_build / bpc_link）
 
 - 符号表的键是全限定名（不带前导点），值是 `{Kind, File, AstPath}`。包名的每一级也登记为 package 符号，用于冲突检测。
 - 类型引用解析按 protoc 的 C++ 作用域规则：
@@ -140,7 +140,8 @@ option     #{kind => option, name => [{simple, Bin} | {ext, Bin}], value, pos}
 2. 内置选项（`packed`、`deprecated`、`json_name`、`default`、`map_entry`、`features.*`、`retention`、`targets` 等）按 descriptor.proto 里 `*Options` 的字段定义做类型检查。
 3. 点分路径（`(foo).bar.baz = 1`）逐段下钻到子消息字段。
 4. 聚合值 `{ a: 1 b: [2, 3] c { d: "x" } }` 用 text format 子集解析：标量、枚举名、嵌套消息、列表、`[ext.name]` 扩展键、`Any` 的展开形式 `[type.googleapis.com/x.Y] { ... }`。
-5. 解释后的结果按 `*Options` 消息结构存成 map；无法识别的扩展原样保留成 `uninterpreted_option`。
+5. 解释后的结果按 `*Options` 消息结构存成 map（与 gpb 解码 descriptor 的形状相同）；自定义选项（扩展）编码成线上字节留在 `` 里，与 protoc 输出的 descriptor 一致。找不到的选项报错（protoc 也报错，`uninterpreted_option` 只出现在 `allow_unknown` 模式）。
+6. 实现照 protoc 的做法：每条选项先编码成一个线上字段按源码顺序追加，最后把整串字节按 descriptor.proto 解码。protoc 二进制里内嵌了几份带扩展的 .proto（`cpp_features`、`java_features` 等），这些扩展会被 protoc 认出、合并成规范编码并排在前面；`bpc_options` 照样处理，所以 descriptor 与 protoc 逐字节相同。
 
 `default` 和 `json_name` 是伪选项：存进 FieldDescriptorProto 的 `default_value` / `json_name`，不进 options。
 
@@ -184,7 +185,7 @@ file
 - `LEGACY_REQUIRED` 只能写在 2023 及以后的文件里。
 - `DELIMITED` 只对 message 字段有效，map 值另有规则。
 - `enum_type = CLOSED` 的枚举不能用在 `IMPLICIT` 字段上。
-- 2026 才有的特性（`enforce_proto_limits`、`STYLE2026`、`STRICT`）在非实验模式下报"edition 不支持"。
+- 2026 才有的特性（`enforce_proto_limits`、`STYLE2026`、`STRICT`）按 descriptor.proto 的 `edition_introduced` 检查：低于 2026 的文件里写了报错。
 
 **派生出的帮助属性**（写进 IR，供代码生成使用；与 implementation.md 里的 helper 一一对应）：
 - `has_presence`：repeated 为 false；message、extension、oneof 字段为 true；其余字段在 `field_presence =/= IMPLICIT` 时为 true。
@@ -197,41 +198,55 @@ file
 
 ## 6. 语义校验（bpc_validate）
 
-照 protoc 的 DescriptorBuilder 列出、逐条实现（每条一个测试）：
+不按规则分类，而是**照 protoc 的代码结构与顺序**实现，因为诊断要逐行一致（先后、位置、措辞）。
+规则分散在几个阶段里（每个阶段只在前面没有错误时才做）：
 
-- 字段号：1..536870911，避开 19000–19999，消息内不重复，不与 reserved 或 extension 范围冲突。
-- 字段名：不重复，不与 reserved 名冲突；JSON 名（缺省驼峰或 `json_name`）冲突，在 `json_format = ALLOW` 时报错，`LEGACY_BEST_EFFORT` 时报警告。
-- 枚举：
-  - open 枚举的第一个值必须是 0。
-  - 值不重复，除非设置了 `allow_alias`；设置了 `allow_alias` 就必须真有别名。
-  - 同一作用域的枚举值名不能冲突（C++ 作用域规则：枚举值属于外层作用域）。
-- oneof：不能包含 repeated 或 map 字段。
-- map：key 不能是 float、double、bytes、message、enum；map 不能是 repeated，也不能放进 oneof。
-- `default`：类型要匹配；enum 的 default 必须是已定义的值；message 字段不能有 default。
-- extension：不能是 required；message_set_wire_format 的扩展必须是 optional message。
-- service：输入、输出类型必须是 message；方法名不重复。
-- `enforce_naming_style`（2024 起缺省 `STYLE2024`）：消息、枚举、服务名用 TitleCase；字段用 snake_case；枚举值用 UPPER_SNAKE；包名小写点分。违反就报错，可以在文件或元素级改成 `STYLE_LEGACY` 关掉。
-- Edition 2024 删除的内容：`ctype` 字段选项、`java_multiple_files` 文件选项、`weak` import，出现即报错。
+1. build（`bpc_build`）：重名、字段号范围 / 19000–19999、保留号与保留名、扩展范围重叠、
+   枚举值的 C++ 作用域提示、嵌套深度上限 32；出错时给顶层消息附 "Suggested field numbers"。
+2. cross-link（`bpc_link`）：类型 / extendee 查找（含 "not imported"、"resolved to … innermost
+   scope"）、2024 可见性、default 与类型匹配、文件内字段号 / 扩展号查重（按消息实例）、
+   跨文件扩展号冲突警告。
+3. 选项与特性（`bpc_options`、`bpc_features`）。
+4. `bpc_validate:options/3` = protoc `ValidateOptions`，按 protoc 访问顺序（文件；消息 → 枚举（含值）
+   → oneof → 字段 → 嵌套消息 → 扩展 → 扩展范围；文件级枚举、扩展、服务（含方法））：
+   - 文件：editions 下的文件级限制、lite import、proto3 规则（扩展只能用于选项、required、
+     default、closed 枚举、group、扩展范围、MessageSet）；
+   - 消息：JSON 名唯一性（缺省名一轮、自定义名一轮；`LEGACY_BEST_EFFORT` 降为警告）、
+     扩展范围上限与 extension declaration；
+   - 字段：feature_support、editions 字段特性限制、ctype（2024+）、lazy、packed、MessageSet、
+     lite 扩展、map entry 误用 / key 类型 / 枚举首值、jstype、json_name、extension declaration 匹配；
+   - 枚举：值名去前缀后冲突、自定义 JSON 字符串冲突、open 枚举首值为 0、`allow_alias`；
+   - 枚举值：feature_support、自定义 JSON 字符串；服务：lite 文件的 generic services。
+5. 已有错误时：`map_conflicts/3`（map entry 与同名嵌套类型 / 字段 / 枚举 / oneof）。
+6. 无错误时依次：未使用 import 警告、生命周期（只对根文件报）、`naming/3`
+   （`enforce_naming_style` STYLE2024 / STYLE2026）、`limits/3`（`enforce_proto_limits`）、
+   `visibility/3`（STRICT 下嵌套类型不能 `export`）。
+
+protoc 只记录部分位置（legacy location）；没有记录的报成 `file: msg`（不带行列），例如 oneof、
+合成的 map entry、扩展范围的选项。负面用例与规则对照见 `apps/beamai_protoc/test/neg/RULES.md`。
 
 ## 7. IR（bpc_ir）
 
 IR 是对 descriptor 的直接映射：
 
+`bpc_front:compile/2` 的结果：
+
 ```erlang
-#{file := #{name, package, dependency, public_dependency, weak_dependency,
-            option_dependency,             % 2024
-            message_type, enum_type, service, extension,
-            options, syntax, edition},     % 与 FileDescriptorProto 同名同义
-  resolved := #{FullName => #{features := FeatureSetMap,
-                              has_presence, is_packed, ...}}}
+#{order := [FileName],                       % 依赖在前
+  irs := #{FileName => FileDescriptorProtoMap},
+  resolved := #{FileName => #{file | FullName => #{features := Features,
+                                                   has_presence, is_packed, ...}}},
+  locs := #{FileName => bpc_locs:locs()}}
 ```
 
+FileDescriptorProtoMap 的形状与 gpb（maps + strings_as_binaries + preserve_unknown_fields）解码 descriptor.proto 得到的完全相同：未设置的 optional 字段不出现，repeated 字段总是出现。
+
 - 字段名用原子，全部按 descriptor.proto 的 snake_case 命名。值和 protoc 输出的 descriptor 完全对应：类型名带前导点，`label` / `type` 用枚举原子（`'TYPE_INT32'`）。
-- map 展开成 `XxxEntry` 消息（`options.map_entry = true`），group 展开成嵌套消息加 `TYPE_GROUP`。2023 及以后，DELIMITED 字段的 type 也写 `TYPE_GROUP`，与 protoc 一致。
+- map 展开成 `XxxEntry` 消息（`options.map_entry = true`），group 展开成嵌套消息加 `TYPE_GROUP`。editions 里 DELIMITED 的消息字段在 descriptor 里仍是 `TYPE_MESSAGE`（protoc 输出的也是），编码方式看 resolved 里的 `is_delimited`。
 - proto3 optional 合成的 oneof 名是 `_<field>`，冲突时前面加 `X`，规则与 protoc 一致。
 - IR 可以直接用 `google_protobuf_descriptor_pb:encode_msg/2` 编成 `FileDescriptorProto` 二进制：
   - 用于 reflection 和 `Any` 解析；
-  - 对拍时与 `protoc --descriptor_set_out --retain_options`（不带 `--include_source_info`）的输出逐字段比较，而不是逐字节比较（字段顺序和未知字段可能不同）。
+  - 对拍时与 `protoc --descriptor_set_out --retain_options`（不带 `--include_source_info`）的输出用 gpb 解码后整体比较（`=:=`），自定义选项的字节也要相同。
 
 ## 8. 代码生成（bpc_gen_*）
 
@@ -354,4 +369,4 @@ Output :: #{proto := Path, erl := Path, hrl := Path, module := atom(), deps := [
 | protoc 作用域、JSON 名冲突等边角行为 | 以对拍结果为准，不以文档为准 |
 | conformance runner 要编 C++ | 放 docker 里构建，只在测试档使用 |
 | 生成代码体积 | 大 proto（unittest_enormous_descriptor）要控制生成时间和 beam 大小，M4 要做基准 |
-| Edition 2026 | 上游 descriptor 已有，但文档里还没有 2026 规范；先做特性缺省值，语法变化等上游发布后再跟 |
+| Edition 2026 | 已随 protoc 36.x 发布；语法无变化，差别在特性缺省值（`STYLE2026`、`PROTO_LIMITS2026`、`STRICT`）和对应校验，见 protocolbuffers.github.io news/2026-07-13 与 editions/features |

@@ -6,3 +6,9 @@
 - `scripts/fetch-refs.sh`：按固定 commit 拉取参考资料、google/rpc proto、protoc。
 - beamai_protobuf：wire 原语 `bpb_wire`、UTF-8 校验 `bpb_utf8`、未知字段工具 `bpb_unknown`（M1）。
 - beamai_protoc：词法 `bpc_scan`、语法 `bpc_parse`（proto2 / proto3 / Edition 2023 / 2024，错误恢复）、聚合值 `bpc_textfmt`、诊断 `bpc_diag`（M2）。
+- beamai_protoc 中端（M3）：`bpc_front` 总控（按依赖顺序逐文件处理，与 protoc 相同）、`bpc_imports`、`bpc_symbols`（C++ 作用域查找）、`bpc_ir`（FileDescriptorProto 形态的 IR）、`bpc_options`（内置 / 自定义选项、聚合值、Any、MessageSet）、`bpc_features`（缺省值从 descriptor.proto 现场算、legacy 换算、继承、生命周期校验）、`bpc_locs`（诊断位置表）；未使用 import 警告。语料 210 个文件的 descriptor 与 protoc 36.2 逐字节相同。
+- beamai_protoc 中端补齐 build / cross-link / 校验三段：`bpc_build`、`bpc_link`、`bpc_validate`（ValidateOptions、map 冲突、命名风格、规模上限、STRICT 可见性），`bpc_front` 改为照 protoc BuildFile 深度优先；239 个负面用例的诊断与 protoc 36.2 逐行一致。
+- Edition 2026 改为缺省支持（protoc 36.2 已正式支持）；UNSTABLE 仍走 `experimental_editions`，并按 protoc 换用定长整数类型表（`int32` → sfixed32、`varint32` 等新名字）。
+- AST 补上 protoc 报错用到的位置：`type_pos`、`number_pos`、选项的 `name_pos` / `value_pos`、范围的 `range_pos`、`extendee_pos`、rpc 类型位置；rpc 节点加 `body`。
+- 诊断输出改成与 protoc 完全相同：错误不带 `error:` 前缀，按产生顺序输出。
+- `beamai_protobuf/priv/proto`：内置 protoc 36.2 发行包的 .proto（BSD-3）与 googleapis `google/rpc`（Apache-2.0），附各自许可证。

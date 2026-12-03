@@ -1,0 +1,10 @@
+// rule: CheckExtensionDeclaration/repeated-mismatch
+// expect: main.proto:6:8: "p.A" extension field 100 is expected to be repeated.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 100 to 199 [declaration = { number: 100, full_name: ".p.x", type: "int32", repeated: true }];
+}
+extend A { optional int32 x = 100; }

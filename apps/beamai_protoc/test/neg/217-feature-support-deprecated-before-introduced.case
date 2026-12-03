@@ -1,0 +1,9 @@
+// rule: FeatureResolver::ValidateFeatureSupport/deprecated-before-introduced
+// expect: main.proto: p.M.x was deprecated before it was introduced.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M {
+  int32 x = 1 [feature_support = { edition_introduced: EDITION_2024, edition_deprecated: EDITION_2023, deprecation_warning: "w" }];
+}

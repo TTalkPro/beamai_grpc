@@ -1,0 +1,13 @@
+// rule: DetectMapConflicts/two-maps-same-entry-name
+// expect: main.proto: "key" is already defined in "p.M.FooBarEntry".
+// expect: main.proto: "value" is already defined in "p.M.FooBarEntry".
+// expect: main.proto: "FooBarEntry" is already defined in "p.M".
+// expect: main.proto:3:9: Expanded map entry type FooBarEntry conflicts with an existing nested message type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message M {
+  map<string, int32> foo_bar = 1;
+  map<string, int32> FooBar = 2;
+}

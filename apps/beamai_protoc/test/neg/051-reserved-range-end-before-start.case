@@ -1,0 +1,7 @@
+// rule: BuildReservedRange/message-end-not-greater-than-start
+// expect: main.proto:3:22: Reserved range end number must be greater than start number.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A { reserved 10 to 5; }

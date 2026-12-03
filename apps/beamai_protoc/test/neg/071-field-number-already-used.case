@@ -1,0 +1,10 @@
+// rule: CrossLinkField/field-number-already-used
+// expect: main.proto:5:13: Field number 1 has already been used in "p.A" by field "a". Next available field number is 2.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  int32 a = 1;
+  int32 b = 1;
+}

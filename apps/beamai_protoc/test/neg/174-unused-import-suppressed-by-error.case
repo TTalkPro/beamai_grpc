@@ -1,0 +1,12 @@
+// rule: LogUnusedDependency/suppressed-when-errors
+// expect: main.proto:4:13: "Missing" is not defined.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+import "dep.proto";
+message M { Missing m = 1; }
+//--- dep.proto
+syntax = "proto3";
+package p;
+message D {}

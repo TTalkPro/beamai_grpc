@@ -1,0 +1,12 @@
+// rule: DetectMapConflicts/conflicts-with-oneof
+// expect: main.proto: "FooEntry" is already defined in "p.M".
+// expect: main.proto:4:3: "FooEntry" is not defined.
+// expect: main.proto:3:9: Expanded map entry type FooEntry conflicts with an existing oneof type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message M {
+  map<string, int32> foo = 1;
+  oneof FooEntry { int32 x = 2; }
+}

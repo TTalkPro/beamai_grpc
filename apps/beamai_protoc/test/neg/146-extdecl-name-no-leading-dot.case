@@ -1,0 +1,9 @@
+// rule: ValidateExtensionDeclaration/full-name-missing-leading-dot
+// expect: main.proto: "p.x" must have a leading dot to indicate the fully-qualified scope.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 100 to 199 [declaration = { number: 100, full_name: "p.x", type: "int32" }];
+}

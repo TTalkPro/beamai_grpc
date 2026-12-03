@@ -1,0 +1,11 @@
+// rule: BuildFile/recursive-import
+// expect: main.proto:2:1: File recursively imports itself: main.proto -> a.proto -> main.proto
+// expect: a.proto:2:1: Import "main.proto" was not found or had errors.
+// expect: main.proto:2:1: Import "a.proto" was not found or had errors.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+import "a.proto";
+//--- a.proto
+syntax = "proto3";
+import "main.proto";

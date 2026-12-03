@@ -1,0 +1,11 @@
+// rule: CheckEnumValueUniqueness/stripped-prefix-conflict-warning (proto2 + deprecated_legacy_json_field_conflicts)
+// expect: main.proto:6:3: warning: Enum name BAR has the same name as FOO_ENUM_BAR if you ignore case and strip out the enum name prefix (if any). (If you are using allow_alias, please assign the same number to each enum value name.)
+// expect-exit: 0
+//--- main.proto
+syntax = "proto2";
+package p;
+enum FooEnum {
+  option deprecated_legacy_json_field_conflicts = true;
+  FOO_ENUM_BAR = 0;
+  BAR = 1;
+}

@@ -1,0 +1,13 @@
+// rule: ValidateEnumValueFeatureSupport/value-deprecated-after-field
+// expect: main.proto: value p.E_A was deprecated after p.M.e was.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum E {
+  E_UNSPECIFIED = 0;
+  E_A = 1 [feature_support = { edition_deprecated: EDITION_2026, deprecation_warning: "w" }];
+}
+message M {
+  E e = 1 [feature_support = { edition_introduced: EDITION_2023, edition_deprecated: EDITION_2024, deprecation_warning: "w" }];
+}

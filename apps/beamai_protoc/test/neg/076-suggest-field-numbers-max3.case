@@ -1,0 +1,21 @@
+// rule: SuggestFieldNumbers/at-most-3-skipping-used
+// expect: main.proto:5:13: Field numbers must be positive integers.
+// expect: main.proto:6:13: Field numbers must be positive integers.
+// expect: main.proto:7:13: Field numbers must be positive integers.
+// expect: main.proto:8:13: Field numbers must be positive integers.
+// expect: main.proto:6:13: Field number 0 has already been used in "p.A" by field "b". Next available field number is 1.
+// expect: main.proto:7:13: Field number 0 has already been used in "p.A" by field "b". Next available field number is 1.
+// expect: main.proto:8:13: Field number 0 has already been used in "p.A" by field "b". Next available field number is 1.
+// expect: main.proto:5:13: Suggested field numbers for p.A: 2, 4, 5
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  int32 a = 1;
+  int32 b = 0;
+  int32 c = 0;
+  int32 d = 0;
+  int32 e = 0;
+  reserved 3;
+}

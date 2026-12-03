@@ -1,0 +1,10 @@
+// rule: CheckFieldJsonNameUniqueness/default-vs-default-error (edition 2023, json_format ALLOW)
+// expect: main.proto:5:9: The default JSON name of field "fooBar" ("fooBar") conflicts with the default JSON name of field "foo_bar".
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message A {
+  int32 foo_bar = 1;
+  int32 fooBar = 2;
+}

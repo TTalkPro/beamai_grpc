@@ -1,0 +1,9 @@
+// rule: CheckFieldJsonNameUniqueness/custom-json-name-bracketed
+// expect: main.proto:4:9: The custom JSON name of field "a" ("[x]") is invalid: JSON names may not start with '[' and end with ']'.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  int32 a = 1 [json_name = "[x]"];
+}

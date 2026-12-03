@@ -1,0 +1,13 @@
+// rule: ValidateEnumValueFeatureSupport/value-introduced-before-field
+// expect: main.proto: value p.E_A was introduced before p.M.e was.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum E {
+  E_UNSPECIFIED = 0;
+  E_A = 1 [feature_support = { edition_introduced: EDITION_PROTO2 }];
+}
+message M {
+  E e = 1 [feature_support = { edition_introduced: EDITION_2023 }];
+}

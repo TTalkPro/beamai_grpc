@@ -1,0 +1,11 @@
+// rule: BuildMessage/field-uses-reserved-number
+// expect: main.proto:4:12: Field "x" uses reserved number 3.
+// expect: main.proto:4:12: Suggested field numbers for p.A: 1
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  reserved 2 to 4;
+  int32 x = 3;
+}

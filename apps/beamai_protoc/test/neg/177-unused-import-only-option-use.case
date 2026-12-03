@@ -1,0 +1,12 @@
+// rule: LogUnusedDependency/import-used-only-by-custom-option (control: counts as used, exit 0)
+// expect-exit: 0
+//--- main.proto
+syntax = "proto3";
+package p;
+import "opt.proto";
+option (myopt) = 1;
+//--- opt.proto
+syntax = "proto2";
+package p;
+import "google/protobuf/descriptor.proto";
+extend google.protobuf.FileOptions { optional int32 myopt = 50000; }

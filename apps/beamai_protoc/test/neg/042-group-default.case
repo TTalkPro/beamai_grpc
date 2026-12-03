@@ -1,0 +1,7 @@
+// rule: BuildFieldOrExtension/message-default-value (group: type known at build)
+// expect: main.proto:3:45: Messages can't have default values.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A { optional group G = 1 [default = 1] {} }

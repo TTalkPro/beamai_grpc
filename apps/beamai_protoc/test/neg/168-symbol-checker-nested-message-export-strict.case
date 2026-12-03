@@ -1,0 +1,10 @@
+// rule: SymbolChecker/nested-message-export-strict
+// expect: main.proto: "p.Outer.Inner" is a nested message and cannot be `export` with STRICT default_symbol_visibility. It must be moved to top-level, ideally in its own file in order to be `export`.
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+option features.default_symbol_visibility = STRICT;
+message Outer {
+  export message Inner {}
+}

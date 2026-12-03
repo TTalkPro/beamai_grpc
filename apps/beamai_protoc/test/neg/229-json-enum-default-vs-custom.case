@@ -1,0 +1,12 @@
+// rule: CheckEnumCustomStringUniqueness/default-vs-custom-conflict
+// expect: main.proto: Default JSON string "E_B" conflicts with custom JSON string of "E_A".
+// expect-exit: 1
+//--- main.proto
+edition = "2026";
+package p;
+import "google/protobuf/json_enumvalue_options.proto";
+enum E {
+  E_UNSPECIFIED = 0;
+  E_A = 1 [(pb.enumvalue.json).string = "E_B"];
+  E_B = 2;
+}

@@ -1,0 +1,6 @@
+// rule: ValidateNamingStyle/package-bad-underscores
+// expect: main.proto:2:1: Package name my_pkg.v_1 contains style violating underscores (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package my_pkg.v_1;

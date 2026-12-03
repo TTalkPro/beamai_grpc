@@ -1,0 +1,11 @@
+// rule: ValidateOptions(field)/messageset-cannot-have-fields
+// expect: main.proto:6:18: MessageSets cannot have fields, only extensions.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message MS {
+  option message_set_wire_format = true;
+  extensions 4 to max;
+  optional int32 x = 1;
+}

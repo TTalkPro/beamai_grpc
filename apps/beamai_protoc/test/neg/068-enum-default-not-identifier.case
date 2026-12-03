@@ -1,0 +1,8 @@
+// rule: CrossLinkField/enum-default-not-identifier
+// expect: main.proto:4:41: Default value for an enum field must be an identifier.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+enum E { E0 = 0; }
+message A { optional E e = 1 [default = 1]; }

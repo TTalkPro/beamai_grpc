@@ -1,0 +1,11 @@
+// rule: ValidateOptions(field)/messageset-extension-must-be-optional-message
+// expect: main.proto:7:22: Extensions of MessageSets must be optional messages.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message MS {
+  option message_set_wire_format = true;
+  extensions 4 to max;
+}
+extend MS { optional int32 x = 100; }

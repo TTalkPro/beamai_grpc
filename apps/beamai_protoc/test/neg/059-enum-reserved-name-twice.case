@@ -1,0 +1,10 @@
+// rule: BuildEnum/enum-value-reserved-multiple-times
+// expect: main.proto:3:6: Enum value "FOO" is reserved multiple times.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E {
+  E_ZERO = 0;
+  reserved "FOO", "FOO";
+}

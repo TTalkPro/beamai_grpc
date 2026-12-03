@@ -1,0 +1,8 @@
+// rule: ValidateFieldFeatures/message-implicit-presence
+// expect: main.proto:4:15: Message fields can't specify implicit presence.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message B {}
+message M { B b = 1 [features.field_presence = IMPLICIT]; }

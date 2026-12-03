@@ -1,0 +1,9 @@
+// rule: CrossLinkMessage/synthetic-oneofs-last (control: parser orders them, exit 0)
+// expect-exit: 0
+//--- main.proto
+syntax = "proto3";
+package p;
+message M {
+  optional int32 a = 1;
+  oneof o { int32 b = 2; }
+}

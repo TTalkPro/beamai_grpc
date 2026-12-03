@@ -1,0 +1,13 @@
+// rule: ValidateNamingStyle/multiple-violations-all-reported (ordering)
+// expect: main.proto:3:9: Message name bad_msg should be TitleCase (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect: main.proto:5:8: Enum name bad_enum should be TitleCase (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect: main.proto:5:19: Enum value name bad_value should be UPPER_SNAKE_CASE (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect: main.proto:4:9: Field name BadField should be lower_snake_case (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message bad_msg {
+  int32 BadField = 1;
+  enum bad_enum { bad_value = 0; }
+}

@@ -1,0 +1,7 @@
+// rule: ValidateExtensionRangeOptions/extension-number-too-large
+// expect: main.proto: Extension numbers cannot be greater than 536870911.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A { extensions 100 to 536870912; }

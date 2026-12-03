@@ -1,0 +1,7 @@
+// rule: ValidateNamingStyle/message-must-begin-capital
+// expect: main.proto:3:9: Message name fooBar should begin with a capital letter (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message fooBar {}

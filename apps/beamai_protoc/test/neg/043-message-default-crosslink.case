@@ -1,0 +1,8 @@
+// rule: CrossLinkField/message-default-value
+// expect: main.proto:4:41: Messages can't have default values.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message B {}
+message A { optional B b = 1 [default = 1]; }

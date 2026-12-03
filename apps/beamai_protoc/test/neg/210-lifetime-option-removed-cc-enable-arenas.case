@@ -1,0 +1,7 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/option-removed (cc_enable_arenas in 2026)
+// expect: main.proto:2:1: google.protobuf.FileOptions.cc_enable_arenas has been removed in edition 2026: cc_enable_arenas is enabled by default in every edition and overrides are ignored.This option is removed in editions 2026 and above.
+// expect-exit: 1
+//--- main.proto
+edition = "2026";
+package p;
+option cc_enable_arenas = true;

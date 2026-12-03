@@ -1,0 +1,7 @@
+// rule: AddSymbol/already-defined-no-scope
+// expect: main.proto:3:6: "A" is already defined.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+message A {}
+enum A { A_UNSPECIFIED = 0; }

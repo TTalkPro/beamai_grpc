@@ -1,0 +1,11 @@
+// rule: AddNotDefinedError/resolved-to-innermost-scope
+// expect: main.proto:5:3: "foo.Baz" is resolved to "foo.Bar.foo.Baz", which is not defined. The innermost scope is searched first in name resolution. Consider using a leading '.'(i.e., ".foo.Baz") to start from the outermost scope.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package foo;
+message Bar {
+  message foo {}
+  foo.Baz baz = 1;
+}
+message Baz {}

@@ -1,0 +1,11 @@
+// rule: CrossLinkField/type-visible-with-export (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2026";
+package p;
+import "dep.proto";
+message M { D d = 1; }
+//--- dep.proto
+edition = "2026";
+package p;
+export message D {}

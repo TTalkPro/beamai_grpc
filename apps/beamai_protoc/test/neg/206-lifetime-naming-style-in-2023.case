@@ -1,0 +1,7 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/not-introduced-yet (enforce_naming_style on message)
+// expect: main.proto:3:9: google.protobuf.FeatureSet.enforce_naming_style wasn't introduced until edition 2024 and can't be used in edition 2023
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { option features.enforce_naming_style = STYLE2024; }

@@ -1,0 +1,10 @@
+// rule: ValidateOptions(enum value)/feature-support-invalid
+// expect: main.proto: p.E_A specifies a removal error but is not marked removed in any edition.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum E {
+  E_UNSPECIFIED = 0;
+  E_A = 1 [feature_support = { edition_introduced: EDITION_2023, removal_error: "r" }];
+}

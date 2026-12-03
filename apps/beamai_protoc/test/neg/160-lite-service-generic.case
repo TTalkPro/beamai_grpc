@@ -1,0 +1,10 @@
+// rule: ValidateOptions(service)/lite-with-generic-services
+// expect: main.proto:6:9: Files with optimize_for = LITE_RUNTIME cannot define services unless you set both options cc_generic_services and java_generic_services to false.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+option optimize_for = LITE_RUNTIME;
+option cc_generic_services = true;
+message M {}
+service S { rpc R(M) returns (M); }

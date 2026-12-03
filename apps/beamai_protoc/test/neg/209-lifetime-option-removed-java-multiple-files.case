@@ -1,0 +1,7 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/option-removed (java_multiple_files in 2024)
+// expect: main.proto:2:1: google.protobuf.FileOptions.java_multiple_files has been removed in edition 2024: This behavior is enabled by default in editions 2024 and above. To disable it, you can set `features.(pb.java).nest_in_file_class = YES` on individual messages, enums, or services.
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+option java_multiple_files = true;

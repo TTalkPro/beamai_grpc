@@ -1,0 +1,8 @@
+// rule: CrossLinkField/extendee-not-message
+// expect: main.proto:4:8: "E" is not a message type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+enum E { E0 = 0; }
+extend E { optional int32 x = 100; }

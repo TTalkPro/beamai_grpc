@@ -1,0 +1,8 @@
+// rule: ValidateMapEntry/key-message
+// expect: main.proto:4:13: Key in map fields cannot be float/double, bytes or message types.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message K {}
+message M { map<K, int32> m = 1; }

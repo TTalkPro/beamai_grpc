@@ -1,0 +1,11 @@
+// rule: AddPackage/already-defined-as-non-package
+// expect: main.proto:2:1: "foo" is already defined (as something other than a package) in file "dep.proto".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package foo.bar;
+import "dep.proto";
+message M { foo f = 1; }
+//--- dep.proto
+syntax = "proto3";
+message foo {}

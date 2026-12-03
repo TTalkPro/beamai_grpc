@@ -1,0 +1,7 @@
+// rule: ValidateNamingStyle/oneof-not-lower-snake (no source position for oneofs)
+// expect: main.proto: Oneof name MyOneof should be lower_snake_case (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message M { oneof MyOneof { int32 a = 1; } }

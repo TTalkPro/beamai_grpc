@@ -1,0 +1,9 @@
+// rule: ValidateExtensionRangeOptions/messageset-allows-int32-max (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  option message_set_wire_format = true;
+  extensions 4 to 2147483646;
+}

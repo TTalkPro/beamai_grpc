@@ -1,0 +1,10 @@
+// rule: AddSymbol/already-defined-in-scope (field vs nested type)
+// expect: main.proto:4:11: "B" is already defined in "p.A".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  message B {}
+  optional int32 B = 1;
+}

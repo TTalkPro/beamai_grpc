@@ -1,0 +1,11 @@
+// rule: ValidateFieldFeatures/implicit-presence-closed-enum
+// expect: main.proto:7:15: Implicit presence enum fields must always be open.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum E {
+  option features.enum_type = CLOSED;
+  E0 = 0;
+}
+message M { E e = 1 [features.field_presence = IMPLICIT]; }

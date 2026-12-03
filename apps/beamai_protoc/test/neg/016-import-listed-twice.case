@@ -1,0 +1,11 @@
+// rule: AddTwiceListedError/import-listed-twice
+// expect: main.proto:3:1: Import "dep.proto" was listed twice.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+import "dep.proto";
+import "dep.proto";
+message M { D d = 1; }
+//--- dep.proto
+syntax = "proto3";
+message D {}

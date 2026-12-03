@@ -1,0 +1,7 @@
+// rule: BuildFieldOrExtension/repeated-default-value
+// expect: main.proto:3:45: Repeated fields can't have default values.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A { repeated int32 x = 1 [default = 5]; }

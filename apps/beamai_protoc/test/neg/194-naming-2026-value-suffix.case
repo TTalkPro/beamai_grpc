@@ -1,0 +1,10 @@
+// rule: ValidateNamingStyle/field-value-suffix-collision (STYLE2026)
+// expect: main.proto:5:9: Field name foo_value should not end with _value if a field named foo exists. This can cause collisions in generated code. (features.enforce_naming_style = STYLE2024 can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2026";
+package p;
+message M {
+  int32 foo = 1;
+  int32 foo_value = 2;
+}

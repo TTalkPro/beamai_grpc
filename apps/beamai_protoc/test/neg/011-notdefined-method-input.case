@@ -1,0 +1,8 @@
+// rule: CrossLinkMethod/input-type-not-defined
+// expect: main.proto:4:19: "Req" is not defined.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message Res {}
+service S { rpc M(Req) returns (Res); }

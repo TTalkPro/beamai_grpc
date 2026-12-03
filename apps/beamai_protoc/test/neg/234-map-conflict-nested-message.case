@@ -1,0 +1,11 @@
+// rule: DetectMapConflicts/conflicts-with-nested-message
+// expect: main.proto:5:11: "FooEntry" is already defined in "p.M".
+// expect: main.proto:3:9: Expanded map entry type FooEntry conflicts with an existing nested message type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message M {
+  map<string, int32> foo = 1;
+  message FooEntry {}
+}

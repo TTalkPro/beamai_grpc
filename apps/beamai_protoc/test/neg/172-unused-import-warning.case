@@ -1,0 +1,12 @@
+// rule: LogUnusedDependency/unused-import-warning
+// expect: main.proto:3:1: warning: Import dep.proto is unused.
+// expect-exit: 0
+//--- main.proto
+syntax = "proto3";
+package p;
+import "dep.proto";
+message M {}
+//--- dep.proto
+syntax = "proto3";
+package p;
+message D {}

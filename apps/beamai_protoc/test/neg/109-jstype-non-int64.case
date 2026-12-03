@@ -1,0 +1,7 @@
+// rule: ValidateJSType/jstype-on-non-64bit
+// expect: main.proto:3:13: jstype is only allowed on int64, uint64, sint64, fixed64 or sfixed64 fields.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message M { int32 x = 1 [jstype = JS_STRING]; }

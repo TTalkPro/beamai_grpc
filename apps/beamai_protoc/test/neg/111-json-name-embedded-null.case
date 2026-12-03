@@ -1,0 +1,7 @@
+// rule: ValidateOptions(field)/json-name-embedded-null
+// expect: main.proto:3:26: json_name cannot have embedded null characters.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A { int32 x = 1 [json_name = "a\0b"]; }

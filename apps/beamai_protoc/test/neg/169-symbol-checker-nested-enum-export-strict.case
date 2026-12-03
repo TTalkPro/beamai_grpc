@@ -1,0 +1,10 @@
+// rule: SymbolChecker/nested-enum-export-strict
+// expect: main.proto: "p.Outer.Kind" is a nested enum and cannot be marked `export` with STRICT default_symbol_visibility. It must be moved to top-level, ideally in its own file in order to be `export`. For C++ namespacing of enums in a messages use: `local message <OuterNamespace> { export enum p.Outer.Kind {...} reserved 1 to max; }`
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+option features.default_symbol_visibility = STRICT;
+message Outer {
+  export enum Kind { KIND_UNSPECIFIED = 0; }
+}

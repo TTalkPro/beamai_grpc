@@ -1,0 +1,10 @@
+// rule: CheckFieldJsonNameUniqueness/custom-vs-custom-error (proto2 still error)
+// expect: main.proto:5:18: The custom JSON name of field "b" ("x") conflicts with the custom JSON name of field "a".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  optional int32 a = 1 [json_name = "x"];
+  optional int32 b = 2 [json_name = "x"];
+}

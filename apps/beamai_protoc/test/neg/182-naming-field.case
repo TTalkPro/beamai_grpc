@@ -1,0 +1,7 @@
+// rule: ValidateNamingStyle/field-not-lower-snake
+// expect: main.proto:3:19: Field name fooBar should be lower_snake_case (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message M { int32 fooBar = 1; }

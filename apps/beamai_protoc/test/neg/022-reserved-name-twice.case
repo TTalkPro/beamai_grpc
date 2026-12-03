@@ -1,0 +1,9 @@
+// rule: BuildMessage/field-name-reserved-multiple-times
+// expect: main.proto:3:9: Field name "foo" is reserved multiple times.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  reserved "foo", "foo";
+}

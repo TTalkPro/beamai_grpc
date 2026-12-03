@@ -1,0 +1,19 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/custom-option-removed (with removal_error)
+// expect: main.proto:4:19: p.goneopt has been removed in edition 2024: goneopt is gone
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import "opt.proto";
+message M { int32 x = 1 [(goneopt) = true]; }
+//--- opt.proto
+edition = "2023";
+package p;
+import "google/protobuf/descriptor.proto";
+extend google.protobuf.FieldOptions {
+  bool goneopt = 50000 [feature_support = {
+    edition_introduced: EDITION_2023
+    edition_removed: EDITION_2024
+    removal_error: "goneopt is gone"
+  }];
+}

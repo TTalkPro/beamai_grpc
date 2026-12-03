@@ -1,0 +1,8 @@
+// rule: ValidateOptions(field)/json-name-on-extension
+// expect: main.proto:4:36: option json_name is not allowed on extension fields.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A { extensions 100 to 200; }
+extend A { optional int32 x = 100 [json_name = "y"]; }

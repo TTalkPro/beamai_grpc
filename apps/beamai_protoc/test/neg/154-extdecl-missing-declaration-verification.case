@@ -1,0 +1,10 @@
+// rule: ValidateOptions(field)/missing-extension-declaration (verification = DECLARATION, none declared)
+// expect: main.proto:6:8: Missing extension declaration for field p.y with number 101 in extendee message p.A. An extension range must declare for all extension fields if its verification state is DECLARATION or there's any declaration in the range already. Otherwise, consider splitting up the range.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 100 to 199 [verification = DECLARATION];
+}
+extend A { optional int32 y = 101; }

@@ -1,0 +1,7 @@
+// rule: ValidateProto3Message/messageset-not-supported
+// expect: main.proto:3:9: MessageSet is not supported in proto3.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A { option message_set_wire_format = true; }

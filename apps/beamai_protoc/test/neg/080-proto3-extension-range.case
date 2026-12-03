@@ -1,0 +1,7 @@
+// rule: ValidateProto3Message/extension-ranges-not-allowed
+// expect: main.proto:3:24: Extension ranges are not allowed in proto3.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A { extensions 100 to 200; }

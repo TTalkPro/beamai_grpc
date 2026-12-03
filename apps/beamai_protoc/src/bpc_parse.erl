@@ -22,22 +22,23 @@ file      #{kind := file, name, syntax, syntax_pos, package, imports, options, d
 message   #{kind := message, name, name_pos, visibility, body, pos}
   visibility :: default | export | local
   body    :: [field | group | oneof | message | enum | extend | extensions | reserved | option]
-field     #{kind := field, label, type, name, name_pos, number, options, pos}
+field     #{kind := field, label, type, type_pos, name, name_pos, number, number_pos, options, pos}
   label   :: none | optional | required | repeated
   type    :: {scalar, atom()} | {named, binary()} | {map, KeyType, ValueType}
-group     #{kind := group, label, name, name_pos, number, options, body, pos}
+group     #{kind := group, label, name, name_pos, type_pos, number, number_pos, options, body, pos}
 oneof     #{kind := oneof, name, name_pos, body, pos}            % body: field | group | option
 enum      #{kind := enum, name, name_pos, visibility, body, pos} % body: enum_value | option | reserved
-enum_value #{kind := enum_value, name, name_pos, number, options, pos}
+enum_value #{kind := enum_value, name, name_pos, number, number_pos, options, pos}
 service   #{kind := service, name, name_pos, body, pos}         % body: rpc | option
-rpc       #{kind := rpc, name, name_pos, input, output, options, pos}
-  input / output :: #{type := binary(), stream := boolean()}
-extend    #{kind := extend, extendee, body, pos}                % body: field | group
-extensions #{kind := extensions, ranges, options, pos}
-reserved  #{kind := reserved, ranges, pos} | #{kind := reserved, names, pos}
+rpc       #{kind := rpc, name, name_pos, input, output, options, body, pos}   % body：有没有 { } 块
+  input / output :: #{type := binary(), stream := boolean(), pos}   % pos：类型名位置
+extend    #{kind := extend, extendee, extendee_pos, body, pos}  % body: field | group
+extensions #{kind := extensions, ranges, range_pos, options, pos}
+reserved  #{kind := reserved, ranges, range_pos, pos} | #{kind := reserved, names, pos}
   ranges  :: [{Start :: integer(), End :: integer() | max}]     % 闭区间，与源码写法一致
+  range_pos :: [pos()]                                          % 每个范围起点的位置
   names   :: [#{name, pos}]
-option    #{kind := option, name, value, pos}
+option    #{kind := option, name, name_pos, value, value_pos, pos}
   name    :: [{simple, binary()} | {ext, binary()}]
   value   :: {ident, binary()} | {neg_ident, binary()} | {int, integer()}
            | {float, float() | infinity | '-infinity'} | {string, binary()}
@@ -76,7 +77,7 @@ option    #{kind := option, name, value, pos}
 读文件并解析。`Name` 是文件在 import 体系里的名字（例如 `<<"foo/bar.proto">>`），
 用于诊断和 AST；`Path` 是磁盘路径。
 
-选项：`experimental_editions`（布尔，缺省 false）——是否接受 2026 / UNSTABLE。
+选项：`experimental_editions`（布尔，缺省 false）——是否接受 UNSTABLE。
 """.
 -spec parse_file(file:filename_all(), map()) ->
     {ok, ast(), [bpc_diag:diag()]} | {error, [bpc_diag:diag()]}.
@@ -166,13 +167,12 @@ p_syntax_stmt(Kw, S0) ->
 
 edition(<<"2023">>, _Pos, _S) -> {edition, 2023};
 edition(<<"2024">>, _Pos, _S) -> {edition, 2024};
-edition(V, Pos, S) when V =:= <<"2026">>; V =:= <<"UNSTABLE">> ->
+edition(<<"2026">>, _Pos, _S) -> {edition, 2026};
+edition(<<"UNSTABLE">>, Pos, S) ->
     case maps:get(experimental_editions, S#ps.opts, false) of
-        true when V =:= <<"2026">> -> {edition, 2026};
         true -> {edition, unstable};
-        false -> fail(Pos, io_lib:format(
-                             "Edition ~ts is later than the maximum supported edition 2024 "
-                             "(enable experimental_editions to use it).", [V]))
+        false -> fail(Pos, "Edition UNSTABLE is later than the maximum supported edition 2026 "
+                           "(enable experimental_editions to use it).")
     end;
 edition(V, Pos, _S) ->
     fail(Pos, io_lib:format("Unknown edition \"~ts\".", [V])).
@@ -344,7 +344,7 @@ p_field(S0, Ctx, Depth) ->
     case peek(S1) of
         {ident, _, <<"map">>} ->
             case peek2(S1) of
-                {sym, _, $<} -> p_map_field(skip(S1), Pos, Label, Ctx);
+                {sym, _, $<} -> p_map_field(skip(S1), Pos, tok_pos(peek(S1)), Label, Ctx);
                 _ -> p_plain_field(S1, Pos, Label, Ctx)
             end;
         {ident, GPos, <<"group">>} ->
@@ -373,8 +373,6 @@ p_label(S, Ctx) ->
                      {_, required, {edition, _}} ->
                          add_err(S1, Pos, "Label \"required\" is not supported in editions, "
                                           "use features.field_presence = LEGACY_REQUIRED.");
-                     {_, required, proto3} ->
-                         add_err(S1, Pos, "Required fields are not allowed in proto3.");
                      _ ->
                          S1
                  end,
@@ -383,7 +381,7 @@ p_label(S, Ctx) ->
             {none, S}
     end.
 
-p_map_field(S0, Pos, Label, Ctx) ->
+p_map_field(S0, Pos, TPos, Label, Ctx) ->
     case {Ctx, Label} of
         {oneof, _} -> fail(Pos, "Map fields are not allowed in oneofs.");
         {extend, _} -> fail(Pos, "Map fields are not allowed to be extensions.");
@@ -396,7 +394,7 @@ p_map_field(S0, Pos, Label, Ctx) ->
     S3 = expect_sym($,, S2),
     {ValueType, S4} = p_type(S3),
     S5 = expect_sym($>, S4),
-    field_rest(S5, Pos, none, {map, KeyType, ValueType}).
+    field_rest(S5, Pos, TPos, none, {map, KeyType, ValueType}).
 
 p_plain_field(S0, Pos, Label, Ctx) ->
     S1 = case {Label, Ctx, S0#ps.syntax} of
@@ -404,17 +402,20 @@ p_plain_field(S0, Pos, Label, Ctx) ->
                  add_err(S0, Pos, "Expected \"required\", \"optional\", or \"repeated\".");
              _ -> S0
          end,
+    TPos = tok_pos(peek(S1)),
     {Type, S2} = p_type(S1),
-    field_rest(S2, Pos, Label, Type).
+    field_rest(S2, Pos, TPos, Label, Type).
 
-field_rest(S0, Pos, Label, Type) ->
+field_rest(S0, Pos, TPos, Label, Type) ->
     {Name, NPos, S1} = expect_ident(S0, "Expected field name."),
     S2 = expect_sym($=, S1, "Missing field number."),
+    NumPos = tok_pos(peek(S2)),
     {Number, S3} = expect_int(S2, "Expected field number."),
     {Opts, S4} = p_field_options(S3),
     S5 = expect_sym($;, S4),
-    {#{kind => field, label => Label, type => Type, name => Name, name_pos => NPos,
-       number => Number, options => Opts, pos => Pos}, S5}.
+    {#{kind => field, label => Label, type => Type, type_pos => TPos, name => Name,
+       name_pos => NPos, number => Number, number_pos => NumPos, options => Opts, pos => Pos},
+     S5}.
 
 p_group(S0, Pos, GPos, Label, Ctx, Depth) ->
     S1 = case S0#ps.syntax of
@@ -436,14 +437,17 @@ p_group(S0, Pos, GPos, Label, Ctx, Depth) ->
              _ -> add_err(S3, NPos, "Group names must start with a capital letter.")
          end,
     S5 = expect_sym($=, S4, "Missing field number."),
+    NumPos = tok_pos(peek(S5)),
     {Number, S6} = expect_int(S5, "Expected field number."),
     {Opts, S7} = p_field_options(S6),
     case peek(S7) of
         {sym, _, ${} ->
-            check_depth(Depth + 1, Pos),
-            {Body, S8} = message_block(S7, Depth + 1),
-            {#{kind => group, label => Label, name => Name, name_pos => NPos,
-               number => Number, options => Opts, body => Body, pos => Pos}, S8};
+            %% protoc 36.2 的解析器不限制 group 的嵌套深度（主干后来加了 limit_group_nesting_），
+            %% 过深时由 build 阶段报错
+            {Body, S8} = message_block(S7, Depth),
+            {#{kind => group, label => Label, name => Name, name_pos => NPos, type_pos => GPos,
+               number => Number, number_pos => NumPos, options => Opts, body => Body,
+               pos => Pos}, S8};
         Tok ->
             fail(tok_pos(Tok), "Missing group body.")
     end.
@@ -451,8 +455,8 @@ p_group(S0, Pos, GPos, Label, Ctx, Depth) ->
 p_type(S) ->
     case peek(S) of
         {ident, _, Name} ->
-            case lists:member(Name, ?SCALARS) of
-                true -> {{scalar, binary_to_atom(Name)}, skip(S)};
+            case scalar(Name, S) of
+                {ok, T} -> {{scalar, T}, skip(S)};
                 false -> {TypeName, S2} = type_name(S), {{named, TypeName}, S2}
             end;
         {sym, _, $.} ->
@@ -460,6 +464,31 @@ p_type(S) ->
             {{named, TypeName}, S2};
         Tok ->
             fail(tok_pos(Tok), "Expected type name.")
+    end.
+
+%% 标量类型名。edition UNSTABLE 换一张表（protoc ShouldUseFixedWireForIntTypes）：
+%% int32 / int64 / uint32 / uint64 改成定长编码，变长与 zigzag 用新名字，
+%% fixed* / sfixed* / sint* 这些旧名字不再是标量（当作类型名查找）。
+scalar(Name, #ps{syntax = {edition, unstable}}) ->
+    case Name of
+        <<"int32">> -> {ok, sfixed32};
+        <<"int64">> -> {ok, sfixed64};
+        <<"uint32">> -> {ok, fixed32};
+        <<"uint64">> -> {ok, fixed64};
+        <<"varint32">> -> {ok, int32};
+        <<"varint64">> -> {ok, int64};
+        <<"uvarint32">> -> {ok, uint32};
+        <<"uvarint64">> -> {ok, uint64};
+        <<"zigzag32">> -> {ok, sint32};
+        <<"zigzag64">> -> {ok, sint64};
+        _ when Name =:= <<"double">>; Name =:= <<"float">>; Name =:= <<"bool">>;
+               Name =:= <<"string">>; Name =:= <<"bytes">> -> {ok, binary_to_atom(Name)};
+        _ -> false
+    end;
+scalar(Name, _S) ->
+    case lists:member(Name, ?SCALARS) of
+        true -> {ok, binary_to_atom(Name)};
+        false -> false
     end.
 
 %% [ "." ] ident { "." ident }，保留前导点。
@@ -485,8 +514,10 @@ option_list(S0, Acc) ->
     Pos = tok_pos(peek(S0)),
     {Name, S1} = option_name(S0),
     S2 = expect_sym($=, S1),
+    VPos = tok_pos(peek(S2)),
     {Value, S3} = p_constant(S2),
-    Opt = #{kind => option, name => Name, value => Value, pos => Pos},
+    Opt = #{kind => option, name => Name, value => Value, pos => Pos, name_pos => Pos,
+            value_pos => VPos},
     case next(S3) of
         {{sym, _, $,}, S4} -> option_list(S4, [Opt | Acc]);
         {{sym, _, $]}, S4} -> {lists:reverse([Opt | Acc]), S4};
@@ -515,10 +546,11 @@ oneof_stmt(S, Depth) ->
 
 p_extensions(S0) ->
     {ident, Pos, _} = peek(S0),
-    {Ranges, S1} = ranges(skip(S0), message),
+    {Ranges, RPos, S1} = ranges(skip(S0), message),
     {Opts, S2} = p_field_options(S1),
     S3 = expect_sym($;, S2),
-    {#{kind => extensions, ranges => Ranges, options => Opts, pos => Pos}, S3}.
+    {#{kind => extensions, ranges => Ranges, range_pos => RPos, options => Opts, pos => Pos},
+     S3}.
 
 %% Owner :: message | enum。enum 的范围允许负数。
 p_reserved(S0, Owner) ->
@@ -543,8 +575,9 @@ p_reserved(S0, Owner) ->
             {Names, S3} = reserved_names(S2, fun ident_name/1),
             {#{kind => reserved, names => Names, pos => Pos}, expect_sym($;, S3)};
         _ ->
-            {Ranges, S2} = ranges(S1, Owner),
-            {#{kind => reserved, ranges => Ranges, pos => Pos}, expect_sym($;, S2)}
+            {Ranges, RPos, S2} = ranges(S1, Owner),
+            {#{kind => reserved, ranges => Ranges, range_pos => RPos, pos => Pos},
+             expect_sym($;, S2)}
     end.
 
 string_name(S) ->
@@ -565,14 +598,16 @@ reserved_names(S0, One) ->
             {[N], S1}
     end.
 
+%% 返回 {[{Start, End}], [起点位置], S}
 ranges(S0, Owner) ->
+    RPos = tok_pos(peek(S0)),
     {R, S1} = range(S0, Owner),
     case peek(S1) of
         {sym, _, $,} ->
-            {Rest, S2} = ranges(skip(S1), Owner),
-            {[R | Rest], S2};
+            {Rest, RestPos, S2} = ranges(skip(S1), Owner),
+            {[R | Rest], [RPos | RestPos], S2};
         _ ->
-            {[R], S1}
+            {[R], [RPos], S1}
     end.
 
 range(S0, Owner) ->
@@ -614,11 +649,12 @@ enum_stmt(S) ->
 p_enum_value(S0) ->
     {Name, NPos, S1} = expect_ident(S0, "Expected enum constant name."),
     S2 = expect_sym($=, S1, "Missing numeric value for enum constant."),
+    NumPos = tok_pos(peek(S2)),
     {Number, S3} = expect_signed_int(S2, "Expected integer."),
     {Opts, S4} = p_field_options(S3),
     S5 = expect_sym($;, S4),
     {#{kind => enum_value, name => Name, name_pos => NPos, number => Number,
-       options => Opts, pos => NPos}, S5}.
+       number_pos => NumPos, options => Opts, pos => NPos}, S5}.
 
 %%====================================================================
 %% service
@@ -648,15 +684,17 @@ p_rpc(S0) ->
              Tok -> fail(tok_pos(Tok), "Expected \"returns\".")
          end,
     {Output, S4} = rpc_type(S3),
-    {Opts, S5} =
+    {Opts, Body, S5} =
         case peek(S4) of
             {sym, _, ${} ->
-                body_loop(skip(S4), fun rpc_stmt/1);
+                {O, SB} = body_loop(skip(S4), fun rpc_stmt/1),
+                {O, true, SB};
             _ ->
-                {[], expect_sym($;, S4)}
+                {[], false, expect_sym($;, S4)}
         end,
+    %% body 记下有没有 { } 块：protoc 对带块的方法总会输出（可能为空的）MethodOptions
     {#{kind => rpc, name => Name, name_pos => NPos, input => Input, output => Output,
-       options => Opts, pos => Pos}, S5}.
+       options => Opts, body => Body, pos => Pos}, S5}.
 
 rpc_type(S0) ->
     S1 = expect_sym($(, S0),
@@ -666,9 +704,10 @@ rpc_type(S0) ->
             {{ident, _, <<"stream">>}, _} -> {true, skip(S1)};
             _ -> {false, S1}
         end,
+    TPos = tok_pos(peek(S2)),
     {Type, S3} = type_name(S2),
     S4 = expect_sym($), S3),
-    {#{type => Type, stream => Stream}, S4}.
+    {#{type => Type, stream => Stream, pos => TPos}, S4}.
 
 rpc_stmt(S) ->
     case peek(S) of
@@ -683,10 +722,12 @@ rpc_stmt(S) ->
 
 p_extend(S0, Depth) ->
     {ident, Pos, <<"extend">>} = peek(S0),
+    EPos = tok_pos(peek2(S0)),
     {Extendee, S1} = type_name(skip(S0)),
     S2 = expect_sym(${, S1),
     {Body, S3} = body_loop(S2, fun(S) -> extend_stmt(S, Depth) end),
-    {#{kind => extend, extendee => Extendee, body => Body, pos => Pos}, S3}.
+    {#{kind => extend, extendee => Extendee, extendee_pos => EPos, body => Body, pos => Pos},
+     S3}.
 
 extend_stmt(S, Depth) ->
     case peek(S) of
@@ -700,11 +741,14 @@ extend_stmt(S, Depth) ->
 
 p_option_stmt(S0) ->
     {ident, Pos, <<"option">>} = peek(S0),
+    NPos = tok_pos(peek2(S0)),
     {Name, S1} = option_name(skip(S0)),
     S2 = expect_sym($=, S1),
+    VPos = tok_pos(peek(S2)),
     {Value, S3} = p_constant(S2),
     S4 = expect_sym($;, S3),
-    {#{kind => option, name => Name, value => Value, pos => Pos}, S4}.
+    {#{kind => option, name => Name, value => Value, pos => Pos, name_pos => NPos,
+       value_pos => VPos}, S4}.
 
 %% optionName = ( ident | "(" ["."] fullIdent ")" ) { "." ( ident | "(" ... ")" ) }
 option_name(S0) ->

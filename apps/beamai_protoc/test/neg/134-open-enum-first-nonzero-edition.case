@@ -1,0 +1,7 @@
+// rule: ValidateOptions(enum)/first-value-zero-open-enum (edition 2023)
+// expect: main.proto:3:15: The first enum value must be zero for open enums.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum E { E1 = 1; }

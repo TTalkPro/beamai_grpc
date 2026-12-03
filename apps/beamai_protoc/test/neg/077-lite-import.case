@@ -1,0 +1,13 @@
+// rule: ValidateOptions(file)/non-lite-imports-lite
+// expect: main.proto:3:1: Files that do not use optimize_for = LITE_RUNTIME cannot import files which do use this option.  This file is not lite, but it imports "dep.proto" which is.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+import "dep.proto";
+message M { D d = 1; }
+//--- dep.proto
+syntax = "proto3";
+package p;
+option optimize_for = LITE_RUNTIME;
+message D {}

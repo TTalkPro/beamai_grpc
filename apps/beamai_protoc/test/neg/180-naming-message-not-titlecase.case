@@ -1,0 +1,7 @@
+// rule: ValidateNamingStyle/message-not-titlecase (underscore)
+// expect: main.proto:3:9: Message name Foo_Bar should be TitleCase (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message Foo_Bar {}

@@ -1,0 +1,7 @@
+// rule: ValidateFieldFeatures/packed-option-under-editions
+// expect: main.proto:3:28: Field option packed is not allowed under editions.  Use the repeated_field_encoding feature to control this behavior.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { repeated int32 x = 1 [packed = true]; }

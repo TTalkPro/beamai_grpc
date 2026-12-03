@@ -1,0 +1,11 @@
+// rule: CheckEnumValueUniqueness/stripped-prefix-conflict (edition 2023)
+// expect: main.proto:6:3: Enum name Red has the same name as COLOR_RED if you ignore case and strip out the enum name prefix (if any). (If you are using allow_alias, please assign the same number to each enum value name.)
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+  Red = 2;
+}

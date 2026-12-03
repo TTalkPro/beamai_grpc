@@ -1,0 +1,7 @@
+// rule: BuildReservedRange/enum-end-before-start
+// expect: main.proto:3:31: Reserved range end number must be greater than start number.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E { E_ZERO = 0; reserved 10 to 5; }

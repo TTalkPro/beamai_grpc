@@ -1,0 +1,12 @@
+// rule: ValidateOptions(enum)/duplicate-value-without-allow-alias
+// expect: main.proto:6:8: "p.E2" uses the same enum value as "p.E1". If this is intended, set 'option allow_alias = true;' to the enum definition. The next available enum value is 3.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E {
+  E0 = 0;
+  E1 = 1;
+  E2 = 1;
+  E3 = 2;
+}

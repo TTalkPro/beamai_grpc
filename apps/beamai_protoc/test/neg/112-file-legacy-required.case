@@ -1,0 +1,7 @@
+// rule: ValidateFileFeatures/required-presence-by-default
+// expect: main.proto:1:1: Required presence can't be specified by default.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+option features.field_presence = LEGACY_REQUIRED;

@@ -1,0 +1,19 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/custom-option-deprecated-warning
+// expect: main.proto:4:9: warning: p.oldopt has been deprecated in edition 2024: use something else
+// expect-exit: 0
+//--- main.proto
+edition = "2024";
+package p;
+import "opt.proto";
+message M { option (oldopt) = 1; }
+//--- opt.proto
+edition = "2023";
+package p;
+import "google/protobuf/descriptor.proto";
+extend google.protobuf.MessageOptions {
+  int32 oldopt = 50000 [feature_support = {
+    edition_introduced: EDITION_2023
+    edition_deprecated: EDITION_2024
+    deprecation_warning: "use something else"
+  }];
+}

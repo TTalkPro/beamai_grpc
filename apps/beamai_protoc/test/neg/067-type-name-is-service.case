@@ -1,0 +1,8 @@
+// rule: CrossLinkField/type-name-is-not-a-type (service)
+// expect: main.proto:4:13: ".p.S" is not a type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+service S {}
+message A { .p.S s = 1; }

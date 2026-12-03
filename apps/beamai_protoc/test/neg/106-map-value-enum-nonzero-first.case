@@ -1,0 +1,8 @@
+// rule: ValidateMapEntry/value-enum-first-not-zero (proto2 closed enum)
+// expect: main.proto:4:13: Enum value in map must define 0 as the first value.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+enum E { E1 = 1; }
+message M { map<int32, E> m = 1; }

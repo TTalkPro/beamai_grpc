@@ -1,0 +1,12 @@
+// rule: CrossLinkField/type-not-visible (edition 2026: STRICT default makes top-level types local)
+// expect: main.proto:4:13: Symbol "p.D", defined in "dep.proto"  is not visible from "main.proto". It defaulted to local from file-level 'option features.default_symbol_visibility = 'STRICT'; and cannot be accessed outside its own file
+// expect-exit: 1
+//--- main.proto
+edition = "2026";
+package p;
+import "dep.proto";
+message M { D d = 1; }
+//--- dep.proto
+edition = "2026";
+package p;
+message D {}

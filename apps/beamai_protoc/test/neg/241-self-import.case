@@ -1,0 +1,6 @@
+// rule: BuildFile/recursive-import (self import)
+// expect: main.proto:2:1: File recursively imports itself: main.proto -> main.proto
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+import "main.proto";

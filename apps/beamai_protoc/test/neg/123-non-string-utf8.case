@@ -1,0 +1,7 @@
+// rule: ValidateFieldFeatures/non-string-utf8-validation
+// expect: main.proto:3:19: Only string fields can specify utf8 validation.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { bytes x = 1 [features.utf8_validation = NONE]; }

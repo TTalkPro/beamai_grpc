@@ -1,0 +1,11 @@
+// rule: BuildEnum/enum-value-uses-reserved-number
+// expect: main.proto:6:12: Enum value "E_ONE" uses reserved number 1.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E {
+  E_ZERO = 0;
+  E_ONE = 1;
+  reserved 1 to 3;
+}

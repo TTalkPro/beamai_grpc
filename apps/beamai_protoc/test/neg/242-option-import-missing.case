@@ -1,0 +1,9 @@
+// rule: BuildFileImpl/unknown-option-dependency-reported-when-options-present
+// expect: missing.proto: File not found.
+// expect: main.proto:3:1: Import "missing.proto" was not found or had errors.
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import option "missing.proto";
+option java_package = "x";

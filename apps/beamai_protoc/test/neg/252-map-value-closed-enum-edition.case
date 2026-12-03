@@ -1,0 +1,11 @@
+// rule: ValidateMapEntry/value-enum-first-not-zero (edition 2023 closed enum)
+// expect: main.proto:7:13: Enum value in map must define 0 as the first value.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum E {
+  option features.enum_type = CLOSED;
+  E1 = 1;
+}
+message M { map<int32, E> m = 1; }

@@ -1,0 +1,6 @@
+// rule: ValidateNamingStyle/not-enforced-in-2023 (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2023";
+package P;
+message foo_bar { int32 BadName = 1; }

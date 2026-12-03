@@ -1,0 +1,8 @@
+// rule: ValidateNamingStyle/method-not-titlecase
+// expect: main.proto:4:17: Method name get_thing should be TitleCase (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message M {}
+service S { rpc get_thing(M) returns (M); }

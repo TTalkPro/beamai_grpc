@@ -1,0 +1,12 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/deprecated-warning (pb.cpp.legacy_closed_enum)
+// expect: main.proto:8:15: warning: pb.CppFeatures.legacy_closed_enum has been deprecated in edition 2023: The legacy closed enum behavior in C++ is deprecated and is scheduled to be removed in edition 2025.  See http://protobuf.dev/programming-guides/enum/#cpp for more information
+// expect-exit: 0
+//--- main.proto
+edition = "2023";
+package p;
+import "google/protobuf/cpp_features.proto";
+enum E {
+  option features.enum_type = CLOSED;
+  E0 = 0;
+}
+message M { E e = 1 [features.(pb.cpp).legacy_closed_enum = true]; }

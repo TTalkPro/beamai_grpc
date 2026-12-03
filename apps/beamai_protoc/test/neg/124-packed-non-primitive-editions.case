@@ -1,0 +1,7 @@
+// rule: ValidateFieldFeatures/packed-non-primitive
+// expect: main.proto:3:29: Only repeated primitive fields can specify PACKED repeated field encoding.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { repeated string x = 1 [features.repeated_field_encoding = PACKED]; }

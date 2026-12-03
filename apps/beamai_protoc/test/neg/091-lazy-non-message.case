@@ -1,0 +1,7 @@
+// rule: ValidateOptions(field)/lazy-on-non-message
+// expect: main.proto:3:22: [lazy = true] can only be specified for submessage fields.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message M { optional int32 x = 1 [lazy = true]; }

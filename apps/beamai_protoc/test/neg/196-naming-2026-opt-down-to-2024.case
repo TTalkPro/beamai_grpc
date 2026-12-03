@@ -1,0 +1,10 @@
+// rule: ValidateNamingStyle/collision-opt-out-style2024 (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2026";
+package p;
+option features.enforce_naming_style = STYLE2024;
+message M {
+  int32 foo = 1;
+  int32 get_foo = 2;
+}

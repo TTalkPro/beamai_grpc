@@ -1,0 +1,9 @@
+// rule: ValidateFieldFeatures/oneof-field-presence
+// expect: main.proto:4:19: Oneof fields can't specify field presence.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M {
+  oneof o { int32 x = 1 [features.field_presence = EXPLICIT]; }
+}

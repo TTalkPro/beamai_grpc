@@ -1,0 +1,10 @@
+// rule: BuildEnum/enum-value-name-reserved
+// expect: main.proto:4:3: Enum value "E_ZERO" is reserved.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E {
+  E_ZERO = 0;
+  reserved "E_ZERO";
+}

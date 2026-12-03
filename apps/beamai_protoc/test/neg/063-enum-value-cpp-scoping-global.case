@@ -1,0 +1,14 @@
+// rule: BuildEnumValue/cpp-scoping-sibling-note (global scope, nested in message)
+// expect: main.proto:4:13: "FOO" is already defined in "M".
+// expect: main.proto:4:13: Note that enum values use C++ scoping rules, meaning that enum values are siblings of their type, not children of it.  Therefore, "FOO" must be unique within "M", not just within "E2".
+// expect: main.proto:7:11: "X" is already defined.
+// expect: main.proto:7:11: Note that enum values use C++ scoping rules, meaning that enum values are siblings of their type, not children of it.  Therefore, "X" must be unique within the global scope, not just within "T2".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+message M {
+  enum E1 { FOO = 0; }
+  enum E2 { FOO = 0; }
+}
+enum T1 { X = 0; }
+enum T2 { X = 0; }

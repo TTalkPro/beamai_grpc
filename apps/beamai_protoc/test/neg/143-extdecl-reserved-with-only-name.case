@@ -1,0 +1,9 @@
+// rule: ValidateExtensionDeclaration/needs-full-name-and-type (reserved with only full_name)
+// expect: main.proto: Extension declaration #100 should have both "full_name" and "type" set.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 100 to 199 [declaration = { number: 100, full_name: ".p.x", reserved: true }];
+}

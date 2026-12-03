@@ -1,0 +1,7 @@
+// rule: ValidateNamingStyle/enum-not-titlecase
+// expect: main.proto:3:6: Enum name my_enum should be TitleCase (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+enum my_enum { MY_ENUM_UNSPECIFIED = 0; }

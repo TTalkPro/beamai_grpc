@@ -5,7 +5,7 @@
 
 ## 1. 目标
 
-1. **protobuf 编译器**：从零实现，支持 proto2、proto3、Edition 2023、Edition 2024（Edition 2026 走实验开关）。
+1. **protobuf 编译器**：从零实现，支持 proto2、proto3、Edition 2023、Edition 2024、Edition 2026（UNSTABLE 走实验开关）。
    - 参照 gpb 的结构，但不复制代码。gpb 是 LGPL-2.1，本仓是 Apache-2.0，2026-12-02 已定为参照重写。
    - 带 rebar3 插件：下游项目在 `rebar.config` 里声明插件后，`rebar3 compile` 直接编译 `.proto`。
 2. **gRPC 协议**：按 grpc/grpc `doc/` 现行规范实现。以 grpcbox 作参考，并改掉它已知的缺口，见 [grpc-common.md](grpc-common.md) §9。
@@ -112,6 +112,6 @@ beamai_grpc_client ──► gun (cowlib)
 | M9 | 客户端基础（gun、channel、四种调用） | tasks/M9-grpc-client.md |
 | M10 | 客户端连接管理：解析、负载均衡、退避、keepalive、wait-for-ready、service config、重试 | tasks/M10-client-connectivity.md |
 | M11 | health、reflection、status details、grpc-go 互通、基准 | tasks/M11-services-interop.md |
-| M12（后续） | records / native records 消息格式、grpc-web、hedging、binary log、Edition 2026 正式化 | tasks/M12-later.md |
+| M12（后续） | records / native records 消息格式、grpc-web、hedging、binary log | tasks/M12-later.md |
 
 M1–M6（protobuf）和 M7 可以并行；M8/M9 依赖 M4（要能生成 health/reflection/testing 的代码）和 M7。

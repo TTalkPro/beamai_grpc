@@ -1,0 +1,9 @@
+// rule: BuildEnumValue/cpp-scoping-sibling-note
+// expect: main.proto:4:20: "FOO" is already defined in "p".
+// expect: main.proto:4:20: Note that enum values use C++ scoping rules, meaning that enum values are siblings of their type, not children of it.  Therefore, "FOO" must be unique within "p", not just within "E2".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E1 { FOO = 0; }
+enum E2 { BAR = 0; FOO = 1; }

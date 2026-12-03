@@ -1,0 +1,12 @@
+// rule: CrossLinkField/type-not-visible (explicit local)
+// expect: main.proto:4:13: Symbol "p.D", defined in "dep.proto"  is not visible from "main.proto". It is explicitly marked 'local' and cannot be accessed outside its own file
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import "dep.proto";
+message M { D d = 1; }
+//--- dep.proto
+edition = "2024";
+package p;
+local message D {}

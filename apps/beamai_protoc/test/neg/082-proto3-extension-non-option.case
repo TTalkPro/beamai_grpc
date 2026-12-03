@@ -1,0 +1,12 @@
+// rule: ValidateProto3Field/extensions-only-for-options
+// expect: main.proto:4:8: Extensions in proto3 are only allowed for defining options.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+import "dep.proto";
+extend A { int32 x = 100; }
+//--- dep.proto
+syntax = "proto2";
+package p;
+message A { extensions 100 to 200; }

@@ -1,0 +1,11 @@
+// rule: ValidateOptions(field)/synthetic-map-entry-used-as-field-type (with "Maybe you meant")
+// expect: main.proto:6:3: p.M.FooEntry is a synthetic MapEntry message type, which is not allowed to be used as a field type. Maybe you meant ".p.FooEntry"?
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message FooEntry {}
+message M {
+  map<string, int32> foo = 1;
+  FooEntry bar = 2;
+}

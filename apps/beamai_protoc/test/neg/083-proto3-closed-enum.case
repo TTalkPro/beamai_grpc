@@ -1,0 +1,12 @@
+// rule: ValidateProto3Field/closed-enum-in-proto3
+// expect: main.proto:4:13: Enum type "p.E" is not an open enum, but is used in "p.M" which is a proto3 message type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+import "dep.proto";
+message M { E e = 1; }
+//--- dep.proto
+syntax = "proto2";
+package p;
+enum E { E0 = 0; }

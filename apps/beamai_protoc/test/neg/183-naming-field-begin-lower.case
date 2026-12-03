@@ -1,0 +1,11 @@
+// rule: ValidateNamingStyle/field-must-begin-lower (digit after underscore also)
+// expect: main.proto:4:9: Field name _foo should begin with a lower case letter (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect: main.proto:5:9: Field name foo_1 contains style violating underscores (features.enforce_naming_style = STYLE_LEGACY can be used to opt out of this check)
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+message M {
+  int32 _foo = 1;
+  int32 foo_1 = 2;
+}

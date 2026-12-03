@@ -1,0 +1,7 @@
+// rule: ResolveFeaturesImpl/features-only-under-editions (proto3 file, EDITIONS location)
+// expect: main.proto:1:1: Features are only valid under editions.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+option features.field_presence = EXPLICIT;

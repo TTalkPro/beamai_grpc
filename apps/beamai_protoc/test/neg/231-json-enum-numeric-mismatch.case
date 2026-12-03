@@ -1,0 +1,11 @@
+// rule: ValidateOptions(enum value)/custom-json-string-parses-as-other-number
+// expect: main.proto: Custom JSON string "7" parses as integer 7, which does not match the enum value's number 1.
+// expect-exit: 1
+//--- main.proto
+edition = "2026";
+package p;
+import "google/protobuf/json_enumvalue_options.proto";
+enum E {
+  E_UNSPECIFIED = 0;
+  E_A = 1 [(pb.enumvalue.json).string = "7"];
+}

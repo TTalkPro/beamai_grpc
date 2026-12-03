@@ -1,0 +1,10 @@
+// rule: BuildMessage/reserved-range-overlap
+// expect: main.proto:4:12: Reserved range 5 to 20 overlaps with already-defined range 1 to 10.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  reserved 1 to 10;
+  reserved 5 to 20;
+}

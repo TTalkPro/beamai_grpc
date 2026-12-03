@@ -1,0 +1,7 @@
+// rule: ValidateFieldFeatures/repeated-field-presence
+// expect: main.proto:3:28: Repeated fields can't specify field presence.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { repeated int32 x = 1 [features.field_presence = EXPLICIT]; }

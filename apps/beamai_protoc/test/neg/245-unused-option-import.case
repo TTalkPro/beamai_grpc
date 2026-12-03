@@ -1,0 +1,11 @@
+// rule: LogUnusedDependency/unused-option-import (option imports are tracked too)
+// expect: main.proto:3:1: warning: Import dep.proto is unused.
+// expect-exit: 0
+//--- main.proto
+edition = "2024";
+package p;
+import option "dep.proto";
+//--- dep.proto
+edition = "2024";
+package p;
+message D {}

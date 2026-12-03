@@ -1,0 +1,8 @@
+// rule: ValidateFieldFeatures/extensions-cant-be-required
+// expect: main.proto:4:18: Extensions can't be required.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message A { extensions 100 to 200; }
+extend A { int32 x = 100 [features.field_presence = LEGACY_REQUIRED]; }

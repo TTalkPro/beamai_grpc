@@ -40,11 +40,24 @@ missing_syntax_warns_test() ->
 bad_syntax_test() ->
     one_error(<<"syntax = \"proto4\";">>, {1, 10}, "Unrecognized syntax identifier \"proto4\""),
     one_error(<<"edition = \"2022\";">>, {1, 11}, "Unknown edition \"2022\""),
-    one_error(<<"edition = \"2026\";">>, {1, 11}, "later than the maximum supported edition"),
-    ?assertMatch(#{syntax := {edition, 2026}},
-                 ok(<<"edition = \"2026\";">>, #{experimental_editions => true})),
+    ?assertMatch(#{syntax := {edition, 2026}}, ok(<<"edition = \"2026\";">>, #{})),
+    one_error(<<"edition = \"UNSTABLE\";">>, {1, 11}, "later than the maximum supported edition"),
     ?assertMatch(#{syntax := {edition, unstable}},
                  ok(<<"edition = \"UNSTABLE\";">>, #{experimental_editions => true})).
+
+unstable_scalar_table_test() ->
+    Src = <<"edition = \"UNSTABLE\";\n"
+            "message A { int32 a = 1; uint64 b = 2; varint32 c = 3; zigzag64 d = 4;\n"
+            "            fixed32 e = 5; map<int32, string> m = 6; }">>,
+    #{defs := [#{body := Body}]} = ok(Src, #{experimental_editions => true}),
+    Types = [{N, T} || #{kind := field, name := N, type := T} <- Body],
+    ?assertEqual([{<<"a">>, {scalar, sfixed32}}, {<<"b">>, {scalar, fixed64}},
+                  {<<"c">>, {scalar, int32}}, {<<"d">>, {scalar, sint64}},
+                  {<<"e">>, {named, <<"fixed32">>}},
+                  {<<"m">>, {map, {scalar, sfixed32}, {scalar, string}}}], Types),
+    %% 2026 及以前照旧
+    #{defs := [#{body := [#{type := T26}]}]} = ok(<<"edition = \"2026\"; message A { int32 a = 1; }">>),
+    ?assertEqual({scalar, int32}, T26).
 
 package_and_imports_test() ->
     Ast = ok(<<"syntax = \"proto3\";\n"
@@ -170,8 +183,8 @@ stream_named_type_test() ->
 label_rules_test() ->
     one_error(<<"syntax = \"proto2\"; message A { int32 a = 1; }">>, {1, 32},
               "Expected \"required\", \"optional\", or \"repeated\"."),
-    one_error(<<"syntax = \"proto3\"; message A { required int32 a = 1; }">>, {1, 32},
-              "Required fields are not allowed in proto3."),
+    %% proto3 的 required 语法上照收，由校验阶段报（protoc ValidateProto3Field，位置在类型上）
+    ok(<<"syntax = \"proto3\"; message A { required int32 a = 1; }">>),
     one_error(<<"edition = \"2023\"; message A { optional int32 a = 1; }">>, {1, 31},
               "Label \"optional\" is not supported in editions"),
     one_error(<<"edition = \"2023\"; message A { required int32 a = 1; }">>, {1, 31},

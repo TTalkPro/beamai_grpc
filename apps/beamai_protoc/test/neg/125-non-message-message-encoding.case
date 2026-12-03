@@ -1,0 +1,7 @@
+// rule: ValidateFieldFeatures/non-message-message-encoding
+// expect: main.proto:3:19: Only message fields can specify message encoding.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { int32 x = 1 [features.message_encoding = DELIMITED]; }

@@ -1,0 +1,17 @@
+// rule: AddNotDefinedError/defined-in-file-not-imported
+// expect: main.proto:4:13: "q.B" seems to be defined in "b.proto", which is not imported by "main.proto".  To use it here, please add the necessary import.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+import "a.proto";
+message M { q.B b = 1; q.A a = 2; }
+//--- a.proto
+syntax = "proto3";
+package q;
+import "b.proto";
+message A {}
+//--- b.proto
+syntax = "proto3";
+package q;
+message B {}

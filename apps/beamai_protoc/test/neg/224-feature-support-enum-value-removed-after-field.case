@@ -1,0 +1,13 @@
+// rule: ValidateEnumValueFeatureSupport/value-removed-after-field
+// expect: main.proto: value p.E_A was removed after p.M.e was.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+enum E {
+  E_UNSPECIFIED = 0;
+  E_A = 1 [feature_support = { edition_removed: EDITION_2026, removal_error: "r" }];
+}
+message M {
+  E e = 1 [feature_support = { edition_introduced: EDITION_2023, edition_removed: EDITION_2024, removal_error: "r" }];
+}

@@ -1,0 +1,10 @@
+// rule: SymbolChecker/namespaced-enum-allowed (control: local msg + reserved 1 to max, exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2024";
+package p;
+option features.default_symbol_visibility = STRICT;
+local message Outer {
+  export enum Kind { KIND_UNSPECIFIED = 0; }
+  reserved 1 to max;
+}

@@ -1,0 +1,9 @@
+// rule: ValidateNamingStyle/collision-not-checked-in-2024 (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2024";
+package p;
+message M {
+  int32 foo = 1;
+  int32 set_foo = 2;
+}

@@ -1,0 +1,7 @@
+// rule: ValidateFieldFeatures/singular-repeated-field-encoding
+// expect: main.proto:3:19: Only repeated fields can specify repeated field encoding.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M { int32 x = 1 [features.repeated_field_encoding = EXPANDED]; }

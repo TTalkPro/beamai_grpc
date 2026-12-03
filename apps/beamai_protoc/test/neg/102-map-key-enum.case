@@ -1,0 +1,8 @@
+// rule: ValidateMapEntry/key-enum
+// expect: main.proto:4:13: Key in map fields cannot be enum types.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+enum E { E0 = 0; }
+message M { map<E, int32> m = 1; }

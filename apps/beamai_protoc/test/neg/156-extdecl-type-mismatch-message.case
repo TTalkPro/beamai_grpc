@@ -1,0 +1,12 @@
+// rule: CheckExtensionDeclarationFieldType/type-mismatch (message type, implicit leading dot)
+// expect: main.proto:8:8: "p.A" extension field 100 is expected to be type ".p.B", not ".p.C".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message B {}
+message C {}
+message A {
+  extensions 100 to 199 [declaration = { number: 100, full_name: ".p.x", type: ".p.B" }];
+}
+extend A { optional C x = 100; }

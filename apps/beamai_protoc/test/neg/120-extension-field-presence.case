@@ -1,0 +1,8 @@
+// rule: ValidateFieldFeatures/extension-field-presence
+// expect: main.proto:4:18: Extensions can't specify field presence.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message A { extensions 100 to 200; }
+extend A { int32 x = 100 [features.field_presence = EXPLICIT]; }

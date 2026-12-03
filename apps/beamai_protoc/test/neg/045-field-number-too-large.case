@@ -1,0 +1,8 @@
+// rule: BuildFieldOrExtension/field-number-too-large
+// expect: main.proto:3:23: Field numbers cannot be greater than 536870911.
+// expect: main.proto:3:23: Suggested field numbers for p.A: 1
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A { int32 x = 536870912; }

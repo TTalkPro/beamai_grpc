@@ -1,0 +1,10 @@
+// rule: CheckFieldJsonNameUniqueness/disabled-by-deprecated_legacy_json_field_conflicts (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  option deprecated_legacy_json_field_conflicts = true;
+  int32 foo_bar = 1;
+  int32 fooBar = 2;
+}

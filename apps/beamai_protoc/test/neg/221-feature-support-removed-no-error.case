@@ -1,0 +1,9 @@
+// rule: FeatureResolver::ValidateFeatureSupport/removed-without-removal-error
+// expect: main.proto: p.M.x has been removed but does not specify a removal error.
+// expect-exit: 1
+//--- main.proto
+edition = "2023";
+package p;
+message M {
+  int32 x = 1 [feature_support = { edition_introduced: EDITION_2023, edition_removed: EDITION_2024 }];
+}

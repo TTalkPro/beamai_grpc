@@ -1,0 +1,12 @@
+// rule: CrossLinkField/type-not-visible (nested message, EXPORT_TOP_LEVEL default in 2024)
+// expect: main.proto:4:13: Symbol "p.D.N", defined in "dep.proto"  is not visible from "main.proto". It defaulted to local from file-level 'option features.default_symbol_visibility = 'EXPORT_TOP_LEVEL'; and cannot be accessed outside its own file
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import "dep.proto";
+message M { D.N n = 1; }
+//--- dep.proto
+edition = "2024";
+package p;
+message D { message N {} }

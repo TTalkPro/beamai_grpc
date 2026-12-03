@@ -1,0 +1,10 @@
+// rule: ValidateOptions(field)/extension-uses-reserved-declaration
+// expect: main.proto:6:8: Cannot use number 100 for extension field p.x, as it is reserved in the extension declarations for message p.A.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 100 to 199 [declaration = { number: 100, reserved: true }];
+}
+extend A { optional int32 x = 100; }

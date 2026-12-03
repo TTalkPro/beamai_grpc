@@ -1,0 +1,11 @@
+// rule: LogUnusedDependency/public-import-not-tracked (control: exit 0)
+// expect-exit: 0
+//--- main.proto
+syntax = "proto3";
+package p;
+import public "dep.proto";
+message M {}
+//--- dep.proto
+syntax = "proto3";
+package p;
+message D {}

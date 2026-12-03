@@ -1,0 +1,7 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/not-introduced-yet (enforce_proto_limits in 2024)
+// expect: main.proto:2:1: google.protobuf.FeatureSet.enforce_proto_limits wasn't introduced until edition 2026 and can't be used in edition 2024
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+option features.enforce_proto_limits = PROTO_LIMITS2026;

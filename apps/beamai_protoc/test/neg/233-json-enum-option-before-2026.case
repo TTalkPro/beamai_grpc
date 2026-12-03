@@ -1,0 +1,11 @@
+// rule: FeatureResolver::ValidateFeatureLifetimes/not-introduced (pb.enumvalue.json in 2024)
+// expect: main.proto:6:3: pb.enumvalue.json wasn't introduced until edition 2026 and can't be used in edition 2024
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import "google/protobuf/json_enumvalue_options.proto";
+enum E {
+  E_UNSPECIFIED = 0;
+  E_A = 1 [(pb.enumvalue.json).string = "a"];
+}

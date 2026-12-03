@@ -1,0 +1,9 @@
+// rule: ValidateOptions(enum)/first-value-zero-open-enum (control: closed enum in edition, exit 0)
+// expect-exit: 0
+//--- main.proto
+edition = "2023";
+package p;
+enum E {
+  option features.enum_type = CLOSED;
+  E1 = 1;
+}

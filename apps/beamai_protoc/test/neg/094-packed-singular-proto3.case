@@ -1,0 +1,7 @@
+// rule: ValidateOptions(field)/packed-non-repeated (proto3)
+// expect: main.proto:3:13: [packed = true] can only be specified for repeated primitive fields.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message M { int32 x = 1 [packed = true]; }

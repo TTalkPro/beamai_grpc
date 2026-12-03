@@ -1,0 +1,10 @@
+// rule: CrossLinkField/type-name-is-not-a-type
+// expect: main.proto:5:3: ".p.A.f" is not a type.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message A {
+  int32 f = 1;
+  .p.A.f g = 2;
+}

@@ -1,0 +1,7 @@
+// rule: BuildExtensionRange/end-not-greater-than-start
+// expect: main.proto:3:24: Extension range end number must be greater than start number.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A { extensions 10 to 5; }

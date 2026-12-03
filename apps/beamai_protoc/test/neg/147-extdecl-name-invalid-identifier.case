@@ -1,0 +1,9 @@
+// rule: ValidateExtensionDeclaration/full-name-invalid-identifiers
+// expect: main.proto: ".p..x" contains invalid identifiers.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A {
+  extensions 100 to 199 [declaration = { number: 100, full_name: ".p..x", type: "int32" }];
+}

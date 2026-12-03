@@ -1,0 +1,13 @@
+// rule: CrossLinkField/type-not-visible (file option LOCAL_ALL, enum)
+// expect: main.proto:4:13: Symbol "p.E", defined in "dep.proto"  is not visible from "main.proto". It defaulted to local from file-level 'option features.default_symbol_visibility = 'LOCAL_ALL'; and cannot be accessed outside its own file
+// expect-exit: 1
+//--- main.proto
+edition = "2024";
+package p;
+import "dep.proto";
+message M { E e = 1; }
+//--- dep.proto
+edition = "2024";
+package p;
+option features.default_symbol_visibility = LOCAL_ALL;
+enum E { E_UNSPECIFIED = 0; }

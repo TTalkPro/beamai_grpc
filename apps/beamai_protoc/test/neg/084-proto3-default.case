@@ -1,0 +1,7 @@
+// rule: ValidateProto3Field/explicit-default
+// expect: main.proto:3:36: Explicit default values are not allowed in proto3.
+// expect-exit: 1
+//--- main.proto
+syntax = "proto3";
+package p;
+message M { int32 x = 1 [default = 5]; }

@@ -1,0 +1,11 @@
+// rule: CrossLinkField/extension-number-already-used (same file)
+// expect: main.proto:6:22: Extension number 100 has already been used in "p.A" by extension "p.x".
+// expect-exit: 1
+//--- main.proto
+syntax = "proto2";
+package p;
+message A { extensions 100 to 200; }
+extend A {
+  optional int32 x = 100;
+  optional int32 y = 100;
+}
