@@ -26,3 +26,8 @@ moduledoc，流 API 见 `bgs_stream_ref`，调用上下文见 `bgs_ctx`。四种
 与 grpc-go 的差异：keepalive 只支持 `max_connection_idle`；不做服务端主动 PING、ping strike
 （评估见设计 §12）。连接年龄上限 `MAX_CONNECTION_AGE` / `MAX_CONNECTION_AGE_GRACE` 已实现：
 选项 `max_connection_age` / `max_connection_age_grace`（毫秒），到期给连接发 GOAWAY，已开着的流照常跑完。
+
+grpc-web（浏览器直连）缺省关；服务端选项 `grpc_web => true` 打开，`grpc_web => #{cors => Origin}`
+同时配置 CORS。打开后同一监听也接受 HTTP/1.1，原生 gRPC 仍只走 HTTP/2；支持的 content-type 是
+`application/grpc-web[+proto|+json]` 与 `application/grpc-web-text[+proto|+json]`。trailers 按
+PROTOCOL-WEB.md 放在响应体最后一帧，text 模式的请求 / 响应 body 都是 base64。

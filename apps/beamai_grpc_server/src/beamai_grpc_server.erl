@@ -29,6 +29,7 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | `keepalive` | `#{}` | `max_connection_idle`（毫秒，缺省不限）；见 §7 / README |
 | `max_connection_age` | 不限 | 连接年龄上限（毫秒）：到期给连接发 GOAWAY（`MAX_CONNECTION_AGE`，§12） |
 | `max_connection_age_grace` | `infinity` | 宽限期（毫秒）：发 GOAWAY 之后连接还没结束就杀掉（`MAX_CONNECTION_AGE_GRACE`） |
+| `grpc_web` | `false` | 打开 grpc-web（PROTOCOL-WEB.md）：监听 HTTP/1.1（原生 gRPC 仍走 HTTP/2），只接受 `application/grpc-web[+proto|+json]` / `application/grpc-web-text[+proto|+json]` 的请求；给 `#{cors => Origin}` 时附带 CORS 头 |
 | `shutdown_timeout` | `30000` | 优雅停机时等进行中 RPC 的上限 |
 | `handler_shutdown` | `5000` | 流结束后 cowboy 清理 handler 进程的超时 |
 | `auth` | — | `fun(Peer, Headers) -> ok \| {error, grpc_error()}`，在连接进程里调用 |
@@ -93,7 +94,7 @@ child_spec(Name, Opts) ->
     Proto = case Transport of tcp -> cowboy_clear; tls -> cowboy_tls end,
     TransOpts1 = case Transport of
                      tcp -> TransOpts;
-                     tls -> add_alpn(TransOpts)
+                     tls -> add_alpn(TransOpts, grpc_web(Opts))
                  end,
     #{start := MFA} = Spec = ranch:child_spec(ref(Name), Mod, TransOpts1, Proto, ProtoOpts),
     %% 监听起来之后要设 health 的初始状态：包一层启动函数（child_spec 本身没有副作用）
@@ -176,9 +177,10 @@ listener_args(Name, Opts) ->
                auth => maps:get(auth, Opts, undefined),
                max_connection_age => maps:get(max_connection_age, Opts, infinity),
                max_connection_age_grace => maps:get(max_connection_age_grace, Opts, infinity),
+               grpc_web => grpc_web(Opts),
                handler_shutdown => maps:get(handler_shutdown, Opts, 5000)},
     ProtoOpts = maps:merge(
-                  #{protocols => [http2],
+                  #{protocols => protocols(grpc_web(Opts)),
                     stream_handlers => [bgs_stream],
                     max_concurrent_streams => maps:get(max_concurrent_streams, Opts, 100),
                     %% gRPC 的流可以长时间安静（bidi），连接空闲不该被 cowboy 的缺省 60 s 关掉
@@ -191,6 +193,17 @@ listener_args(Name, Opts) ->
                     goaway_complete_timeout => Shutdown},
                   maps:get(http2_opts, Opts, #{})),
     {Transport, TransOpts, ProtoOpts#{beamai_grpc_server => Config}}.
+
+%% grpc-web 打开时也监听 HTTP/1.1（浏览器）；原生 gRPC 仍然只走 HTTP/2
+protocols(false) -> [http2];
+protocols(_) -> [http2, http].
+
+grpc_web(Opts) ->
+    case maps:get(grpc_web, Opts, false) of
+        false -> false;
+        true -> #{};
+        Map when is_map(Map) -> Map
+    end.
 
 %% health / reflection 加进服务表（两种写法统一成 map）
 builtin_services(Opts, Health, Reflection) ->
@@ -216,5 +229,10 @@ builtin_services(Opts, Health, Reflection) ->
         end,
     maps:merge(maps:merge(H, R), Services).
 
-add_alpn(#{socket_opts := S} = T) ->
-    T#{socket_opts := [{alpn_preferred_protocols, [<<"h2">>]}, {next_protocols_advertised, [<<"h2">>]} | S]}.
+add_alpn(#{socket_opts := S} = T, Web) ->
+    Protocols = case Web of
+                    false -> [<<"h2">>];
+                    _ -> [<<"h2">>, <<"http/1.1">>]
+                end,
+    T#{socket_opts := [{alpn_preferred_protocols, Protocols},
+                       {next_protocols_advertised, Protocols} | S]}.

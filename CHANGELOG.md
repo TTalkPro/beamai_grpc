@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 服务端 grpc-web 支持（PROTOCOL-WEB.md）：选项 `grpc_web => true | #{cors => Origin}` 打开 HTTP/1.1 监听；
+  支持 `application/grpc-web[+proto|+json]` 与 `application/grpc-web-text[+proto|+json]`，trailers 放在响应体
+  最后一帧，text 模式做增量 base64；CORS 普通 RPC 头与 `OPTIONS` 预检已实现。
 - 生成器消息表示选项 `msg_format`（`maps` 缺省 / `records` / `native_records`）：`records` 在
   encode / decode / merge / verify / JSON 公共 API 边界转换 record，内部仍用 map；`native_records`
   在 `.erl` 里生成 Erlang 实验语法的 native record 并导出，`.hrl` 用 `-import_record` 引用。命令行

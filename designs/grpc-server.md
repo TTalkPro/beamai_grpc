@@ -239,3 +239,24 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 - 接收窗口与已转发未取上限做成选项：`max_recv_window`（缺省 1 MiB）、`max_pending`（缺省 1 MiB）。
 - 消息大小上限按方法覆盖：`max_recv_message_size` / `max_send_message_size` 给整数是全局上限；给一张表时
   先按方法路径（`:path`）找、再按服务名找，都没有就用表里的 `default`（没有则回缺省值）。
+
+## 13. M12 grpc-web（2026-12-03）
+
+- 实现在 `bgs_web`（帧 / content-type / base64 / CORS）和 `bgs_stream`（cowboy 中间层的分支）；server 选项
+  `grpc_web` 缺省 `false`，`true` 或 `#{cors => Origin}` 打开。打开时 cowboy `protocols` 加 `http`，TLS ALPN
+  加 `http/1.1`；HTTP/1.1 上只接受 grpc-web，原生 gRPC 仍只走 HTTP/2（否则 415）。
+- 接受 `application/grpc-web` / `application/grpc-web+proto|+json` 与 `application/grpc-web-text` /
+  `application/grpc-web-text+proto|+json`，content-type 参数和大小写忽略；grpc-web 不要求 `te: trailers`。
+  `bgs_web:request_headers/2` 把请求头换成原生 gRPC 的 content-type，后续 timeout / metadata / 编解码复用
+  原有解析。
+- 二进制模式的响应帧格式和 gRPC 相同；trailers 不用 HTTP/2 trailers，而是响应体最后一个帧（首字节 `0x80`），
+  帧载荷是 HTTP/1 头块。HTTP/1.1 上最后一帧用 `{data, fin, _}` 结束 chunked；HTTP/2 上这一帧带 END_STREAM。
+  Trailers-Only 也是 HTTP 200 + 只有 trailers 帧，并设置 `content-length`。
+- text 模式请求方向按 4 字符一组增量 base64 解码，容忍分组跨 TCP 段和分段 padding；响应方向按 3 字节一组
+  增量编码，最后一帧用 `encode_finish/1` 补 padding。
+- `OPTIONS` 只用来处理 CORS 预检，配置 `cors => Origin` 时回 204 和 `access-control-*`；普通 RPC 的响应头也带
+  这组 CORS 头。浏览器需要的 `grpc-status` / `grpc-message` / `grpc-status-details-bin` 在
+  `access-control-expose-headers` 里暴露。
+- 验收：`bgs_web_SUITE` 9 例（binary / text unary、server stream、错误 Trailers-Only、unimplemented、HTTP/1.1
+  原生拒绝、CORS 普通 / 预检、content-type 参数）；`bgs_web_tests` 覆盖 content-type、trailers 帧与增量
+  base64。
