@@ -3,44 +3,53 @@
 gRPC 客户端的 channel 管理（designs/grpc-client.md）。调用走 `bgc`（或生成的客户端桩）。
 
 ```erlang
-{ok, _} = beamai_grpc_client:start_channel(greeter, [{"localhost", 50051}], #{}),
+{ok, _} = beamai_grpc_client:start_channel(greeter, "dns:///greeter.internal:50051", #{}),
 {ok, Resp, _} = helloworld_greeter_client:say_hello(greeter, #{name => <<"x">>}, #{timeout => 1000}).
 ```
 
-Target（M9 只有静态地址）：`{Host, Port}`、`[{Host, Port}]`，或字符串 / 二进制 `"host:port"`、
-`"ipv4:1.2.3.4:50051,1.2.3.5:50051"`、`"ipv6:[::1]:50051"`（不做 DNS 刷新，主机名由 gun 解析）。
+Target 写法见 `bgc_resolver`（`dns:///`、`ipv4:`、`ipv6:`、`unix:`、`unix-abstract:`、`host:port`、
+`{Host, Port}`、`[{Host, Port}]`；可登记自定义 scheme）。
 
 选项（都可选）：
 
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `transport` / `tls_opts` | `tcp` / `[]` | `tcp` 是 h2c（prior knowledge）；`tls` 走 ALPN h2 |
+| `lb_policy` | `pick_first` | 或 `round_robin`、自定义 `bgc_lb` 模块；service config 的 `loadBalancingConfig` 优先 |
+| `service_config` | — | JSON 文本或已解码的 map，见 `bgc_service_config`；不合法时 `start_channel` 失败 |
 | `compression` | `identity` | 请求压缩算法 |
-| `max_recv_message_size` / `max_send_message_size` | 4 MiB / `infinity` | 超过时 `resource_exhausted` |
+| `max_recv_message_size` / `max_send_message_size` | 4 MiB / `infinity` | 超过时 `resource_exhausted`；method config 可以再收紧 |
 | `unary_interceptors` / `stream_interceptors` | `[]` | 第一个在最外层 |
 | `codecs` | `[]` | 自定义编解码模块 |
 | `user_agent_prefix` | — | 加在 `grpc-erlang-beamai/<vsn>` 前面 |
+| `keepalive` | 关 | `#{time, timeout => 20000, permit_without_calls => false}`（毫秒；`time` 不小于 10 s），见 `bgc_subchannel` |
+| `idle_timeout` | 30 min | 没有调用多久后断开所有连接；`infinity` 关闭 |
+| `min_resolve_interval` / `resolve_interval` | 30 s / 30 min | dns 重新解析的最小间隔 / 定期刷新 |
+| `retry_buffer_size` | 256 KiB | 重试缓存上限（`bgc_call`） |
 | `http2_opts` | 流窗口 1 MiB、连接窗口 8 MiB | 原样交给 gun |
-| `recv_window` / `send_buffer` | 1 MiB / 1 MiB | 接收背压的窗口；发送方向与 gun 同步的间隔（`bgc_call`） |
-| `backoff` | 规范值 | `bgc_backoff:new/1` 的选项 |
+| `recv_window` / `send_buffer` | 1 MiB / 1 MiB | 接收背压的窗口；发送方向与 gun 同步的间隔 |
+| `backoff` | 规范值 | `bgc_backoff:new/1` 的选项（连接与解析失败的退避） |
 """.
 
 -export([start_channel/3, stop_channel/1, child_spec/3, state/1, parse_target/1]).
 
--doc "在 `beamai_grpc_client_sup` 下起一个 channel。".
+-doc "在 `beamai_grpc_client_sup` 下起一个 channel。target / service config 不合法时 `{error, _}`。".
 -spec start_channel(term(), term(), map()) -> {ok, pid()} | {error, term()}.
 start_channel(Name, Target, Opts) ->
     case bgc_channel:lookup(Name) of
         {ok, _} -> {error, already_started};
         error ->
-            case child_spec(Name, Target, Opts) of
-                #{} = Spec ->
+            try child_spec(Name, Target, Opts) of
+                Spec ->
                     case supervisor:start_child(beamai_grpc_client_sup, Spec) of
                         {error, already_present} ->
                             _ = supervisor:delete_child(beamai_grpc_client_sup, Name),
                             supervisor:start_child(beamai_grpc_client_sup, Spec);
                         Other -> Other
                     end
+            catch
+                error:{bad_target, _} = R -> {error, R};
+                error:{bad_service_config, _} = R -> {error, R}
             end
     end.
 
@@ -52,56 +61,29 @@ stop_channel(Name) ->
         {error, not_found} -> {error, not_found}
     end.
 
--doc "嵌进自己的监督树用；Target 不合法时抛 `{bad_target, Target}`。".
+-doc "嵌进自己的监督树用；target 不合法抛 `{bad_target, T}`，service config 不合法抛 `{bad_service_config, R}`。".
 -spec child_spec(term(), term(), map()) -> supervisor:child_spec().
 child_spec(Name, Target, Opts) ->
-    Addrs = case parse_target(Target) of
-                {ok, A} -> A;
-                error -> erlang:error({bad_target, Target})
-            end,
-    #{id => Name, start => {bgc_channel_sup, start_link, [Name, Addrs, Opts]}, type => supervisor}.
+    Parsed = case bgc_resolver:parse_target(Target) of
+                 {ok, Mod, T} -> {Mod, T};
+                 error -> erlang:error({bad_target, Target})
+             end,
+    case bgc_channel:call_config(Opts) of
+        {ok, _} -> ok;
+        {error, R} -> erlang:error(R)
+    end,
+    #{id => Name, start => {bgc_channel_sup, start_link, [Name, Parsed, Opts]}, type => supervisor}.
 
 -doc "`idle | connecting | ready | transient_failure | shutdown`（没有这个 channel 时 `shutdown`）。".
 -spec state(term()) -> bgc_channel:state().
 state(Name) -> bgc_channel:state(Name).
 
--doc "Target → 地址列表。".
--spec parse_target(term()) -> {ok, [bgc_channel:address()]} | error.
-parse_target({H, P}) when is_integer(P) -> {ok, [{H, P}]};
-parse_target([{_, P} | _] = L) when is_integer(P) ->
-    case lists:all(fun({_, Port}) -> is_integer(Port) andalso Port > 0 andalso Port < 65536;
-                      (_) -> false
-                   end, L) of
-        true -> {ok, L};
-        false -> error
-    end;
-parse_target(B) when is_binary(B) -> parse_target(binary_to_list(B));
-parse_target("ipv4:" ++ L) -> parse_list(L, ipv4);
-parse_target("ipv6:" ++ L) -> parse_list(L, ipv6);
-parse_target("dns:///" ++ HP) -> parse_list(HP, dns);
-parse_target(S) when is_list(S), S =/= [] -> parse_list(S, dns);
-parse_target(_) -> error.
-
-parse_list(L, Kind) ->
-    try
-        {ok, [hostport(string:trim(E), Kind) || E <- string:lexemes(L, ","), E =/= ""]}
-    catch
-        _:_ -> error
+-doc "Target → 静态地址（测试与调试用；dns target 返回 `{dns, {Host, Port}}`）。".
+-spec parse_target(term()) -> {ok, [bgc_resolver:address()]} | {ok, {dns, term()}} | {ok, {module(), term()}} | error.
+parse_target(T) ->
+    case bgc_resolver:parse_target(T) of
+        {ok, bgc_resolver_static, As} -> {ok, As};
+        {ok, bgc_resolver_dns, HP} -> {ok, {dns, HP}};
+        {ok, Mod, X} -> {ok, {Mod, X}};
+        error -> error
     end.
-
-hostport("[" ++ Rest, _) ->
-    [H, ":" ++ P] = string:split(Rest, "]"),
-    {ok, Ip} = inet:parse_ipv6strict_address(H),
-    {Ip, port(P)};
-hostport(HP, Kind) ->
-    [H, P] = string:split(HP, ":", trailing),
-    Host = case Kind of
-               ipv4 -> {ok, Ip} = inet:parse_ipv4strict_address(H), Ip;
-               _ -> true = H =/= "", H
-           end,
-    {Host, port(P)}.
-
-port(P) ->
-    N = list_to_integer(P),
-    true = N > 0 andalso N < 65536,
-    N.

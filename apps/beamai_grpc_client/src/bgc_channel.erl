@@ -1,35 +1,40 @@
 -module(bgc_channel).
 -moduledoc """
-channel 进程（designs/grpc-client.md §2、§3）：管理各地址的 subchannel，聚合连接状态，维护
-选择器，排队等连接的调用。M9 只有静态地址和 pick_first（gRFC A62 的子集）。
+channel 进程（designs/grpc-client.md §2、§3）：名字解析、每个地址一个 subchannel、负载均衡策略
+（`bgc_lb`）、选择器、排队等连接的调用、空闲超时。
 
-**选择器**放在 `persistent_term`（`{bgc_channel, Name}`）：`#{channel, state, conn, config}`。
-调用方先直接读它，`ready` 时拿到 gun pid 就走，不经过 channel 进程；只有没连上时才
+**选择器**放在 `persistent_term`（`{bgc_channel, Name}`）：`#{channel, state, picker, config}`。
+`picker` 是 `{Entries, Atomics}`，Entries 是可选 subchannel 的 `{GunPid, SubPid, Counter}` 元组；
+调用方直接读它，多个时用 `atomics` 计数轮询，不经过 channel 进程。只有没有可用连接时才
 `gen_server:call` 进来排队。选择器只在状态变化时重写，频率很低。
 
-**pick_first**：按地址顺序一个一个试（一次一个连接）；当前地址失败试下一个，一轮都失败进
-`transient_failure`，之后各地址退避到期回 `idle` 时立刻再连，谁先连上用谁（A62 的"粘性
-transient_failure"：期间对外一直报 `transient_failure`）。用着的连接断了，channel 回 `idle`，
-下一次调用再从头试。
+**名字解析**：第一次有调用时才解析（channel 起来时是 `idle`）。解析在单独的进程里做（dns 可能
+阻塞）。重新解析：用着的连接断了、或者对外状态变成 `transient_failure` 时，受 `min_resolve_interval`
+（缺省 30 s）限制；另外每 `resolve_interval`（缺省 30 min）定期刷新。静态地址不重新解析。
+解析失败且还没有地址时对外 `transient_failure`，按退避重试。
 
 **排队**：没有可用连接时：
 - `wait_for_ready = false`（缺省）：`transient_failure` 立刻以 `unavailable` 失败；`idle` /
-  `connecting` 排队，连上就走，这一轮全失败时以 `unavailable` 失败；
-- `wait_for_ready = true`：一直排队，直到连上或 deadline。
+  `connecting` 排队，变成 `transient_failure` 时以 `unavailable` 失败；
+- `wait_for_ready = true`：一直排队，直到有可用连接或 deadline。
+
+**空闲**：`idle_timeout`（缺省 30 min，`infinity` 关闭）内没有调用（进行中的调用数为 0 且没有
+新调用），断开所有连接回 `idle`；下一次调用重新连。调用数由调用方在 `counters` 里增减。
 """.
 -behaviour(gen_server).
 
--export([start_link/4, pick/3, state/1, lookup/1, config/1]).
+-export([start_link/4, pick/3, pick/4, state/1, lookup/1, config/1, call_config/1]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
--type address() :: {inet:hostname() | inet:ip_address() | binary(), inet:port_number()}.
+-type address() :: bgc_resolver:address().
 -type state() :: idle | connecting | ready | transient_failure | shutdown.
--export_type([address/0, state/0]).
+-type entry() :: {pid(), pid(), counters:counters_ref()}.
+-export_type([address/0, state/0, entry/0]).
 
 -define(KEY(Name), {bgc_channel, Name}).
 
--spec start_link(term(), [address()], map(), pid()) -> gen_server:start_ret().
-start_link(Name, Addrs, Opts, Parent) -> gen_server:start_link(?MODULE, {Name, Addrs, Opts, Parent}, []).
+-spec start_link(term(), {module(), term()}, map(), pid()) -> gen_server:start_ret().
+start_link(Name, Target, Opts, Parent) -> gen_server:start_link(?MODULE, {Name, Target, Opts, Parent}, []).
 
 -doc "选择器（没有这个 channel 时 `error`）。".
 -spec lookup(term()) -> {ok, map()} | error.
@@ -39,7 +44,7 @@ lookup(Name) ->
         P -> {ok, P}
     end.
 
--doc "channel 的调用配置（压缩、上限、拦截器等）。".
+-doc "channel 的调用配置（压缩、上限、拦截器、service config 等）。".
 -spec config(term()) -> {ok, map()} | error.
 config(Name) ->
     case lookup(Name) of
@@ -54,42 +59,106 @@ state(Name) ->
         error -> shutdown
     end.
 
+-doc "取一个可用的连接。没有时排队，最多等到 Deadline（单调毫秒或 `infinity`）。".
+-spec pick(term(), beamai_grpc:deadline(), boolean()) -> {ok, entry()} | {error, beamai_grpc:grpc_error()}.
+pick(Name, Deadline, WaitForReady) -> pick(Name, Deadline, WaitForReady, undefined).
+
 -doc """
-取一个可用的连接（gun pid）。没连上时排队，最多等到 Deadline（单调毫秒或 `infinity`）。
+同 `pick/3`；Exclude 是刚看到在关（GOAWAY）的 gun 连接：选择器还没更新、又选到它时，改走
+channel 进程（subchannel 已同步通知过 channel，channel 处理到这个请求时选择器已更新）。
 """.
--spec pick(term(), beamai_grpc:deadline(), boolean()) -> {ok, pid()} | {error, beamai_grpc:grpc_error()}.
-pick(Name, Deadline, WaitForReady) ->
+-spec pick(term(), beamai_grpc:deadline(), boolean(), pid() | undefined) ->
+    {ok, entry()} | {error, beamai_grpc:grpc_error()}.
+pick(Name, Deadline, WaitForReady, Exclude) ->
     case lookup(Name) of
-        {ok, #{state := ready, conn := C}} when is_pid(C) -> {ok, C};
-        {ok, #{channel := Ch}} ->
+        {ok, #{state := ready, picker := P} = Pt} when tuple_size(element(1, P)) > 0 ->
+            case choose(P) of
+                {Exclude, _, _} -> call_pick(Pt, Deadline, WaitForReady);
+                E -> {ok, E}
+            end;
+        {ok, Pt} -> call_pick(Pt, Deadline, WaitForReady);
+        error ->
+            unavailable(<<"no such channel">>)
+    end.
+
+call_pick(Pt, Deadline, WaitForReady) ->
+    case Pt of
+        #{channel := Ch} ->
             Timeout = bg_timeout:remaining(Deadline),
             try gen_server:call(Ch, {pick, WaitForReady, Deadline}, Timeout)
             catch
                 exit:{timeout, _} -> {error, #{status => deadline_exceeded,
                                                message => <<"deadline exceeded while waiting for a connection">>}};
                 exit:_ -> unavailable(<<"channel is shutting down">>)
-            end;
-        error ->
-            unavailable(<<"no such channel">>)
+            end
     end.
+
+choose({{E}, _}) -> E;
+choose({Es, A}) -> element(atomics:add_get(A, 1, 1) rem tuple_size(Es) + 1, Es).
+
+-doc "由 channel 选项算出调用时用的配置（`start_channel` 先用它校验选项）。".
+-spec call_config(map()) -> {ok, map()} | {error, term()}.
+call_config(Opts) ->
+    case service_config(Opts) of
+        {ok, SC} ->
+            UA = case maps:get(user_agent_prefix, Opts, undefined) of
+                     undefined -> beamai_grpc:user_agent();
+                     P -> iolist_to_binary([P, " ", beamai_grpc:user_agent()])
+                 end,
+            Throttle = case maps:get(throttling, SC) of
+                           undefined -> undefined;
+                           #{max_tokens := Max} = T ->
+                               A = atomics:new(1, [{signed, true}]),
+                               atomics:put(A, 1, Max * 1000),
+                               T#{tokens => A}
+                       end,
+            {ok, #{compression => maps:get(compression, Opts, identity),
+                   max_recv => maps:get(max_recv_message_size, Opts, bg_frame:default_max_recv()),
+                   max_send => maps:get(max_send_message_size, Opts, infinity),
+                   unary_interceptors => maps:get(unary_interceptors, Opts, []),
+                   stream_interceptors => maps:get(stream_interceptors, Opts, []),
+                   codecs => maps:get(codecs, Opts, []),
+                   user_agent => UA,
+                   recv_window => maps:get(recv_window, Opts, 1048576),
+                   send_buffer => maps:get(send_buffer, Opts, 1048576),
+                   retry_buffer => maps:get(retry_buffer_size, Opts, 262144),
+                   service_config => SC,
+                   throttle => Throttle,
+                   activity => counters:new(2, [write_concurrency])}};
+        {error, R} ->
+            {error, {bad_service_config, R}}
+    end.
+
+service_config(#{service_config := SC}) -> bgc_service_config:parse(SC);
+service_config(_) -> {ok, bgc_service_config:empty()}.
 
 %%--------------------------------------------------------------------
 
-init({Name, Addrs, Opts, Parent}) ->
+init({Name, {Mod, Target}, Opts, Parent}) ->
     process_flag(trap_exit, true),
-    S = #{name => Name, addrs => Addrs, opts => Opts, parent => Parent, sup => undefined,
-          subs => [], sub_state => #{}, selected => undefined, conn => undefined, state => idle,
-          pass => undefined, waiters => #{}, last_error => undefined, config => config_of(Opts)},
+    {ok, Cfg} = call_config(Opts),
+    {LbMod, LbCfg} = lb_policy(maps:get(service_config, Cfg), Opts),
+    S = #{name => Name, resolver => Mod, target => Target, opts => Opts, parent => Parent, sup => undefined,
+          addrs => undefined, resolving => undefined, resolve_error => undefined, last_resolve => undefined,
+          resolve_timer => undefined, resolve_backoff => bgc_backoff:new(maps:get(backoff, Opts, #{})),
+          subs => [], sub_state => #{}, sub_info => #{},
+          lb => LbMod, lb_cfg => LbCfg, lb_st => LbMod:init(LbCfg),
+          state => idle, waiters => #{}, last_error => undefined, config => Cfg,
+          picker => {{}, atomics:new(1, [])},
+          idle_timeout => maps:get(idle_timeout, Opts, 1800000), idle_seen => {0, now_ms()}},
     publish(S),
-    {ok, S, {continue, start_subchannels}}.
+    {ok, S, {continue, start}}.
 
-handle_continue(start_subchannels, #{parent := Parent, addrs := Addrs} = S) ->
+lb_policy(#{lb := {Policy, Cfg}}, _Opts) -> {bgc_lb:module(Policy), Cfg};
+lb_policy(_, Opts) -> {bgc_lb:module(maps:get(lb_policy, Opts, pick_first)), #{shuffle => false}}.
+
+handle_continue(start, #{parent := Parent} = S) ->
     {subchannels, Sup, _, _} = lists:keyfind(subchannels, 1, supervisor:which_children(Parent)),
-    Subs = [start_sub(Sup, A, S) || A <- Addrs],
-    {noreply, S#{sup := Sup, subs := Subs, sub_state := maps:from_list([{P, idle} || {_, P} <- Subs])}}.
+    schedule_idle_check(S),
+    {noreply, S#{sup := Sup}}.
 
-handle_call({pick, _WFR, _Deadline}, _From, #{state := ready, conn := C} = S) ->
-    {reply, {ok, C}, S};
+handle_call({pick, _WFR, _Deadline}, _From, #{state := ready, picker := P} = S) when tuple_size(element(1, P)) > 0 ->
+    {reply, {ok, choose(P)}, S};
 handle_call({pick, false, _Deadline}, _From, #{state := transient_failure} = S) ->
     {reply, tf_error(S), S};
 handle_call({pick, WFR, Deadline}, {Pid, _} = From, S) ->
@@ -101,7 +170,7 @@ handle_call({pick, WFR, Deadline}, {Pid, _} = From, S) ->
     W = #{from => From, wfr => WFR, mref => monitor(process, Pid), tref => TRef},
     S1 = S#{waiters := maps:put(Tag, W, maps:get(waiters, S))},
     {noreply, case S of
-                  #{state := idle} -> start_pass(S1);
+                  #{state := idle} -> exit_idle(S1);
                   _ -> S1
               end};
 handle_call(_Req, _From, S) ->
@@ -109,31 +178,54 @@ handle_call(_Req, _From, S) ->
 
 handle_cast(_Msg, S) -> {noreply, S}.
 
-handle_info({bgc_subchannel, Pid, St, Info}, #{sub_state := SS} = S) ->
-    case maps:is_key(Pid, SS) of
-        true -> {noreply, on_sub(Pid, St, Info, S#{sub_state := SS#{Pid := St}})};
-        false -> {noreply, S}
+handle_info({bgc_subchannel, Pid, St, Info}, #{sub_state := SS, lb := Lb, lb_st := LbSt} = S0) ->
+    case SS of
+        #{Pid := Old} ->
+            SI = case St of
+                     ready -> maps:put(Pid, Info, maps:get(sub_info, S0));
+                     _ -> maps:remove(Pid, maps:get(sub_info, S0))
+                 end,
+            S1 = S0#{sub_state := SS#{Pid := St}, sub_info := SI,
+                     last_error := case St of
+                                       transient_failure -> Info;
+                                       _ -> maps:get(last_error, S0)
+                                   end},
+            {Actions, LbSt1} = Lb:sub_state(Pid, St, subs(S1), LbSt),
+            S2 = act(Actions, S1#{lb_st := LbSt1}),
+            %% 用着的连接断了：重新解析一次（受最小间隔限制）
+            S3 = case Old =:= ready andalso St =/= ready of
+                     true -> resolve_now(S2);
+                     false -> S2
+                 end,
+            {noreply, refresh(S3)};
+        _ ->
+            {noreply, S0}
     end;
+handle_info({resolved, Ref, Result}, #{resolving := {_, Ref}} = S) ->
+    {noreply, refresh(on_resolved(Result, S#{resolving := undefined, last_resolve := now_ms()}))};
+handle_info({'EXIT', Pid, _}, #{resolving := {Pid, _}} = S) ->
+    {noreply, S};
+handle_info(resolve, S) ->
+    {noreply, refresh(start_resolve(S#{resolve_timer := undefined}))};
+handle_info(idle_check, S) ->
+    schedule_idle_check(S),
+    {noreply, idle_check(S)};
 handle_info({waiter_expired, Tag}, #{waiters := Ws} = S) ->
     case maps:take(Tag, Ws) of
         {#{mref := M}, Ws1} -> demonitor(M, [flush]), {noreply, S#{waiters := Ws1}};
         error -> {noreply, S}
     end;
 handle_info({'DOWN', M, process, _, _}, #{waiters := Ws} = S) ->
-    %% 排队的调用方没了
     {noreply, S#{waiters := maps:filter(fun(_, #{mref := M1}) -> M1 =/= M end, Ws)}};
-handle_info({'EXIT', Pid, _}, #{subs := Subs, sup := Sup} = S) ->
-    %% subchannel 崩了：同一地址重建一个，按 idle 处理
+handle_info({'EXIT', Pid, _}, #{subs := Subs} = S) ->
+    %% subchannel 崩了：同一地址重建一个
     case lists:keyfind(Pid, 2, Subs) of
         {Addr, Pid} ->
-            New = start_sub(Sup, Addr, S),
-            S1 = S#{subs := lists:keyreplace(Pid, 2, Subs, New),
-                    sub_state := maps:put(element(2, New), idle, maps:remove(Pid, maps:get(sub_state, S)))},
-            {noreply, on_sub(element(2, New), idle, undefined,
-                             case S1 of
-                                 #{selected := Pid} -> S1#{selected := element(2, New)};
-                                 _ -> S1
-                             end)};
+            {_, New} = start_sub(Addr, S),
+            S1 = S#{subs := lists:keyreplace(Pid, 2, Subs, {Addr, New}),
+                    sub_state := maps:put(New, idle, maps:remove(Pid, maps:get(sub_state, S))),
+                    sub_info := maps:remove(Pid, maps:get(sub_info, S))},
+            {noreply, refresh(lb_update(S1))};
         false ->
             {noreply, S}
     end;
@@ -146,61 +238,141 @@ terminate(_Reason, #{name := Name} = S) ->
     ok.
 
 %%--------------------------------------------------------------------
+%% 名字解析
 
-start_sub(Sup, Addr, #{opts := Opts}) ->
+exit_idle(#{addrs := undefined, resolving := undefined} = S) ->
+    refresh(start_resolve(S));
+exit_idle(#{addrs := undefined} = S) ->
+    S;
+exit_idle(#{lb := Lb, lb_st := LbSt} = S) ->
+    {Actions, LbSt1} = Lb:exit_idle(subs(S), LbSt),
+    refresh(act(Actions, S#{lb_st := LbSt1})).
+
+start_resolve(#{resolving := {_, _}} = S) -> S;
+start_resolve(#{resolver := Mod, target := T, opts := Opts} = S) ->
+    Self = self(),
+    Ref = make_ref(),
+    Pid = spawn_link(fun() -> Self ! {resolved, Ref, bgc_resolver:resolve(Mod, T, Opts)} end),
+    S#{resolving := {Pid, Ref}}.
+
+on_resolved({ok, Addrs}, S0) ->
+    S = S0#{resolve_error := undefined, resolve_backoff := bgc_backoff:reset(maps:get(resolve_backoff, S0))},
+    Wanted = maps:size(maps:get(waiters, S)) > 0 orelse maps:get(state, S) =/= idle,
+    S1 = lb_update(set_addresses(Addrs, S)),
+    S2 = schedule_refresh(S1),
+    case Wanted andalso (maps:get(lb, S2)):state(subs(S2), maps:get(lb_st, S2)) =:= idle of
+        true -> exit_idle(S2);
+        false -> S2
+    end;
+on_resolved({error, R}, #{addrs := undefined, resolve_backoff := B0} = S) ->
+    %% 还没有地址：transient_failure，按退避重试
+    {_, At, B} = bgc_backoff:attempt(now_ms(), B0),
+    T = erlang:send_after(max(0, At - now_ms()), self(), resolve),
+    S#{resolve_error := R, last_error := {resolve, R}, resolve_backoff := B, resolve_timer := T};
+on_resolved({error, _R}, S) ->
+    %% 已有地址：沿用旧的
+    schedule_refresh(S).
+
+%% 重新解析（动态解析器才做），受最小间隔限制
+resolve_now(#{resolver := Mod} = S) ->
+    case Mod:dynamic() of
+        false -> S;
+        true ->
+            Min = maps:get(min_resolve_interval, maps:get(opts, S), 30000),
+            case S of
+                #{resolving := {_, _}} -> S;
+                #{last_resolve := Last} when is_integer(Last) ->
+                    Wait = Last + Min - now_ms(),
+                    case Wait > 0 of
+                        true -> resolve_later(Wait, S);
+                        false -> start_resolve(S)
+                    end;
+                _ -> start_resolve(S)
+            end
+    end.
+
+schedule_refresh(#{resolver := Mod, opts := Opts} = S) ->
+    case Mod:dynamic() of
+        true -> resolve_later(maps:get(resolve_interval, Opts, 1800000), S);
+        false -> S
+    end.
+
+%% 已排了更早的就不动（例如解析失败的退避比最小间隔短）
+resolve_later(Ms, #{resolve_timer := Old} = S) ->
+    case Old =/= undefined andalso erlang:read_timer(Old) of
+        Left when is_integer(Left), Left =< Ms -> S;
+        _ ->
+            _ = Old =/= undefined andalso erlang:cancel_timer(Old),
+            S#{resolve_timer := erlang:send_after(Ms, self(), resolve)}
+    end.
+
+%% 地址表变了：增删 subchannel（保留仍在的）
+set_addresses(Addrs0, #{subs := Old} = S) ->
+    Addrs = lists:uniq(Addrs0),
+    Keep = [{A, P} || {A, P} <- Old, lists:member(A, Addrs)],
+    [stop_sub(P, S) || {A, P} <- Old, not lists:member(A, Addrs)],
+    New = [case lists:keyfind(A, 1, Keep) of
+               {A, P} -> {A, P};
+               false -> start_sub(A, S)
+           end || A <- Addrs],
+    Pids = [P || {_, P} <- New],
+    S#{addrs := Addrs, subs := New,
+       sub_state := maps:merge(maps:from_list([{P, idle} || P <- Pids]), maps:with(Pids, maps:get(sub_state, S))),
+       sub_info := maps:with(Pids, maps:get(sub_info, S))}.
+
+lb_update(#{lb := Lb, lb_st := LbSt} = S) ->
+    {Actions, LbSt1} = Lb:update(subs(S), LbSt),
+    act(Actions, S#{lb_st := LbSt1}).
+
+start_sub(Addr, #{sup := Sup, opts := Opts}) ->
     {ok, Pid} = bgc_subchannel_sup:start_subchannel(Sup, self(), Addr, Opts),
     link(Pid),
     {Addr, Pid}.
 
-start_pass(#{subs := []} = S) ->
-    set_state(transient_failure, S#{last_error := no_addresses});
-start_pass(#{subs := [{_, P} | _]} = S) ->
-    bgc_subchannel:connect(P),
-    set_state(connecting, S#{pass := 1}).
+stop_sub(Pid, #{sup := Sup}) ->
+    unlink(Pid),
+    _ = supervisor:terminate_child(Sup, Pid),
+    ok.
 
-on_sub(Pid, ready, Conn, #{selected := undefined} = S) ->
-    %% 用这个；别的在连的断掉
-    [bgc_subchannel:disconnect(P) || {_, P} <- maps:get(subs, S), P =/= Pid,
-                                     lists:member(maps:get(P, maps:get(sub_state, S)), [connecting, ready])],
-    S1 = set_state(ready, S#{selected := Pid, conn := Conn, pass := undefined}),
-    reply_all({ok, Conn}, S1);
-on_sub(Pid, ready, _Conn, #{selected := Sel} = S) when Pid =/= Sel ->
-    bgc_subchannel:disconnect(Pid),
-    S;
-on_sub(Pid, transient_failure, Reason, #{pass := N, subs := Subs} = S0) when is_integer(N) ->
-    S = S0#{last_error := Reason},
-    case index_of(Pid, Subs) of
-        N when N < length(Subs) ->
-            {_, Next} = lists:nth(N + 1, Subs),
-            bgc_subchannel:connect(Next),
-            S#{pass := N + 1};
-        N ->
-            S1 = set_state(transient_failure, S#{pass := undefined}),
-            %% 已在退避里的地址到期回 idle 时会再连（见 on_sub idle）
-            fail_waiters(S1);
-        _ ->
-            S
-    end;
-on_sub(_Pid, transient_failure, Reason, S) ->
-    S#{last_error := Reason};
-on_sub(Pid, idle, _, #{selected := Pid} = S) ->
-    S1 = set_state(idle, S#{selected := undefined, conn := undefined}),
-    case maps:size(maps:get(waiters, S1)) of
-        0 -> S1;
-        _ -> start_pass(S1)
-    end;
-on_sub(Pid, idle, _, #{state := transient_failure} = S) ->
-    bgc_subchannel:connect(Pid),
-    S;
-on_sub(_Pid, _St, _Info, S) ->
+subs(#{subs := Subs, sub_state := SS}) -> [{P, maps:get(P, SS)} || {_, P} <- Subs].
+
+act(Actions, S) ->
+    [case A of
+         {connect, P} -> bgc_subchannel:connect(P);
+         {disconnect, P} -> bgc_subchannel:disconnect(P)
+     end || A <- Actions],
     S.
 
-index_of(P, Subs) -> index_of(P, Subs, 1).
-index_of(_, [], _) -> undefined;
-index_of(P, [{_, P} | _], I) -> I;
-index_of(P, [_ | T], I) -> index_of(P, T, I + 1).
+%%--------------------------------------------------------------------
+%% 状态、选择器、排队
 
-%% 这一轮全失败：不等就绪的调用以 unavailable 失败
+refresh(#{lb := Lb, lb_st := LbSt, state := Old} = S0) ->
+    St = case S0 of
+             #{addrs := undefined, resolving := {_, _}} -> connecting;
+             #{addrs := undefined, resolve_error := E} when E =/= undefined -> transient_failure;
+             #{addrs := undefined} -> idle;
+             _ -> Lb:state(subs(S0), LbSt)
+         end,
+    S1 = set_picker(Lb:ready(subs(S0), LbSt), S0),
+    S = set_state(St, S1),
+    case St of
+        ready -> reply_all_ready(S);
+        transient_failure when Old =/= transient_failure -> resolve_now(fail_waiters(S));
+        transient_failure -> fail_waiters(S);
+        _ -> S
+    end.
+
+set_picker(Pids, #{sub_info := SI, picker := {_, A}} = S) ->
+    Entries = list_to_tuple([{C, P, Cnt} || P <- Pids, {C, Cnt} <- [maps:get(P, SI, {undefined, undefined})],
+                                           is_pid(C)]),
+    S#{picker := {Entries, A}}.
+
+reply_all_ready(#{picker := {Es, _} = P, waiters := Ws} = S) when tuple_size(Es) > 0 ->
+    [reply(W, {ok, choose(P)}) || W <- maps:values(Ws)],
+    publish(S#{waiters := #{}});
+reply_all_ready(S) ->
+    publish(S).
+
 fail_waiters(#{waiters := Ws} = S) ->
     E = tf_error(S),
     Keep = maps:filter(fun(_, #{wfr := true}) -> true;
@@ -225,28 +397,38 @@ unavailable(Msg) -> {error, #{status => unavailable, message => Msg}}.
 set_state(St, #{state := St} = S) ->
     publish(S);
 set_state(St, #{state := Old, name := Name} = S0) ->
-    S = S0#{state := St},
-    publish(S),
+    S = publish(S0#{state := St}),
     bg_telemetry:event(bg_telemetry:client_connection() ++ [state_change], #{},
                        #{channel => Name, from => Old, to => St}),
     S.
 
-publish(#{name := Name, state := St, conn := C, config := Cfg} = S) ->
-    persistent_term:put(?KEY(Name), #{channel => self(), state => St, conn => C, config => Cfg}),
+publish(#{name := Name, state := St, picker := P, config := Cfg} = S) ->
+    persistent_term:put(?KEY(Name), #{channel => self(), state => St, picker => P, config => Cfg}),
     S.
 
-%% 调用时用到的 channel 级配置
-config_of(Opts) ->
-    UA = case maps:get(user_agent_prefix, Opts, undefined) of
-             undefined -> beamai_grpc:user_agent();
-             P -> iolist_to_binary([P, " ", beamai_grpc:user_agent()])
-         end,
-    #{compression => maps:get(compression, Opts, identity),
-      max_recv => maps:get(max_recv_message_size, Opts, bg_frame:default_max_recv()),
-      max_send => maps:get(max_send_message_size, Opts, infinity),
-      unary_interceptors => maps:get(unary_interceptors, Opts, []),
-      stream_interceptors => maps:get(stream_interceptors, Opts, []),
-      codecs => maps:get(codecs, Opts, []),
-      user_agent => UA,
-      recv_window => maps:get(recv_window, Opts, 1048576),
-      send_buffer => maps:get(send_buffer, Opts, 1048576)}.
+%%--------------------------------------------------------------------
+%% 空闲
+
+schedule_idle_check(#{idle_timeout := infinity}) -> ok;
+schedule_idle_check(#{idle_timeout := T}) ->
+    erlang:send_after(max(10, T div 10), self(), idle_check),
+    ok.
+
+idle_check(#{idle_timeout := T, config := #{activity := A}, idle_seen := {Seen, Since}, state := St} = S) ->
+    Active = counters:get(A, 1),
+    Started = counters:get(A, 2),
+    Now = now_ms(),
+    if
+        Active > 0; Started =/= Seen -> S#{idle_seen := {Started, Now}};
+        St =:= idle -> S;
+        Now - Since >= T -> enter_idle(S#{idle_seen := {Started, Now}});
+        true -> S
+    end.
+
+enter_idle(#{lb := Lb, lb_cfg := Cfg, subs := Subs} = S) ->
+    [bgc_subchannel:disconnect(P) || {_, P} <- Subs],
+    {_, LbSt} = Lb:update(subs(S), Lb:init(Cfg)),
+    S1 = S#{lb_st := LbSt, picker := {{}, element(2, maps:get(picker, S))}},
+    set_state(idle, S1).
+
+now_ms() -> erlang:monotonic_time(millisecond).

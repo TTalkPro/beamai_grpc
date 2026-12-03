@@ -3,19 +3,74 @@
 -include_lib("eunit/include/eunit.hrl").
 
 parse_target_test_() ->
-    P = fun beamai_grpc_client:parse_target/1,
-    [?_assertEqual({ok, [{"localhost", 50051}]}, P("localhost:50051")),
-     ?_assertEqual({ok, [{"localhost", 50051}]}, P(<<"dns:///localhost:50051">>)),
-     ?_assertEqual({ok, [{{1, 2, 3, 4}, 1}, {{1, 2, 3, 5}, 2}]}, P("ipv4:1.2.3.4:1,1.2.3.5:2")),
-     ?_assertEqual({ok, [{{0, 0, 0, 0, 0, 0, 0, 1}, 443}]}, P("ipv6:[::1]:443")),
-     ?_assertEqual({ok, [{"h", 1}]}, P({"h", 1})),
-     ?_assertEqual({ok, [{"a", 1}, {"b", 2}]}, P([{"a", 1}, {"b", 2}])),
+    P = fun bgc_resolver:parse_target/1,
+    S = fun(As) -> {ok, bgc_resolver_static, As} end,
+    D = fun(HP) -> {ok, bgc_resolver_dns, HP} end,
+    [?_assertEqual(D({"localhost", 50051}), P("localhost:50051")),
+     ?_assertEqual(D({"localhost", 50051}), P(<<"dns:///localhost:50051">>)),
+     ?_assertEqual(D({"example.com", 443}), P("dns:example.com")),
+     ?_assertEqual(D({{10, 0, 0, 1}, 8080}), P("10.0.0.1:8080")),
+     ?_assertEqual(D({{0, 0, 0, 0, 0, 0, 0, 1}, 50051}), P("[::1]:50051")),
+     ?_assertEqual(error, P("dns://8.8.8.8/example.com:443")),
+     ?_assertEqual(S([{{1, 2, 3, 4}, 1}, {{1, 2, 3, 5}, 2}]), P("ipv4:1.2.3.4:1,1.2.3.5:2")),
+     ?_assertEqual(S([{{0, 0, 0, 0, 0, 0, 0, 1}, 443}, {{0, 0, 0, 0, 0, 0, 0, 2}, 1}]), P("ipv6:[::1]:443,[::2]:1")),
+     ?_assertEqual(S([{unix, <<"/tmp/s">>}]), P("unix:/tmp/s")),
+     ?_assertEqual(S([{unix, <<"/tmp/s">>}]), P("unix:///tmp/s")),
+     ?_assertEqual(S([{unix, <<"rel/s">>}]), P("unix:rel/s")),
+     ?_assertEqual(S([{unix, <<0, "abs">>}]), P("unix-abstract:abs")),
+     ?_assertEqual(S([{"h", 1}]), P({"h", 1})),
+     ?_assertEqual(S([{"a", 1}, {"b", 2}]), P([{"a", 1}, {"b", 2}])),
      ?_assertEqual(error, P("ipv4:1.2.3:1")),
-     ?_assertEqual(error, P("host")),
      ?_assertEqual(error, P("host:0")),
      ?_assertEqual(error, P("host:99999")),
      ?_assertEqual(error, P([{"a", 0}])),
-     ?_assertEqual(error, P(""))].
+     ?_assertEqual(error, P("")),
+     %% 自定义 scheme
+     fun() ->
+             ok = bgc_resolver:register("mine", bgc_resolver_static),
+             ?assertEqual({error, builtin}, bgc_resolver:register("dns", bgc_resolver_static)),
+             ok = bgc_resolver:unregister("mine")
+     end].
+
+service_config_test_() ->
+    Parse = fun bgc_service_config:parse/1,
+    Json = <<"{\"loadBalancingConfig\":[{\"weird\":{}},{\"round_robin\":{}}],
+               \"methodConfig\":[
+                 {\"name\":[{\"service\":\"a.S\",\"method\":\"M\"}],\"timeout\":\"1.5s\",\"waitForReady\":true,
+                  \"retryPolicy\":{\"maxAttempts\":9,\"initialBackoff\":\"0.1s\",\"maxBackoff\":\"1s\",
+                                   \"backoffMultiplier\":2,\"retryableStatusCodes\":[\"UNAVAILABLE\",14,\"aborted\"]}},
+                 {\"name\":[{\"service\":\"a.S\"}],\"maxResponseMessageBytes\":10},
+                 {\"name\":[{}],\"timeout\":\"0.000000001s\"}],
+               \"retryThrottling\":{\"maxTokens\":10,\"tokenRatio\":0.1}}">>,
+    {ok, C} = Parse(Json),
+    MC = fun(S, M) -> bgc_service_config:method_config(C, S, M) end,
+    [?_assertEqual({round_robin, #{}}, maps:get(lb, C)),
+     ?_assertEqual(#{max_tokens => 10, token_ratio_milli => 100}, maps:get(throttling, C)),
+     ?_assertMatch(#{timeout := 1500, wait_for_ready := true,
+                     retry := #{max_attempts := 5, initial_backoff := 100, max_backoff := 1000,
+                                codes := [unavailable, unavailable, aborted]}}, MC(<<"a.S">>, <<"M">>)),
+     ?_assertEqual(#{max_response => 10}, MC(<<"a.S">>, <<"Other">>)),
+     ?_assertEqual(#{timeout => 1}, MC(<<"b.S">>, <<"X">>)),
+     ?_assertMatch({ok, #{lb := {pick_first, #{shuffle := true}}}},
+                   Parse(#{<<"loadBalancingConfig">> => [#{<<"pick_first">> => #{<<"shuffleAddressList">> => true}}]})),
+     ?_assertMatch({ok, #{lb := {round_robin, _}}}, Parse(#{<<"loadBalancingPolicy">> => <<"round_robin">>})),
+     ?_assertEqual({ok, bgc_service_config:empty()}, Parse(<<"{}">>)),
+     %% 不合法
+     [?_assertMatch({error, _}, Parse(Bad)) || Bad <- [
+         <<"not json">>, <<"[]">>,
+         #{<<"loadBalancingConfig">> => [#{<<"weird">> => #{}}]},
+         #{<<"methodConfig">> => [#{<<"name">> => [#{<<"method">> => <<"M">>}]}]},
+         #{<<"methodConfig">> => [#{<<"name">> => [#{}]}, #{<<"name">> => [#{}]}]},
+         #{<<"methodConfig">> => [#{<<"timeout">> => <<"1">>}]},
+         #{<<"methodConfig">> => [#{<<"timeout">> => <<"0s">>}]},
+         #{<<"methodConfig">> => [#{<<"retryPolicy">> => #{<<"maxAttempts">> => 1}}]},
+         #{<<"methodConfig">> => [#{<<"retryPolicy">> => #{<<"maxAttempts">> => 3, <<"initialBackoff">> => <<"1s">>,
+                                                          <<"maxBackoff">> => <<"1s">>, <<"backoffMultiplier">> => 2,
+                                                          <<"retryableStatusCodes">> => []}}]},
+         #{<<"methodConfig">> => [#{<<"retryPolicy">> => #{<<"maxAttempts">> => 3, <<"initialBackoff">> => <<"1s">>,
+                                                          <<"maxBackoff">> => <<"1s">>, <<"backoffMultiplier">> => 2,
+                                                          <<"retryableStatusCodes">> => [<<"NOPE">>]}}]},
+         #{<<"retryThrottling">> => #{<<"maxTokens">> => 0, <<"tokenRatio">> => 1}}]]].
 
 %% 规范的序列：1 s 起，乘 1.6，上限 120 s；抖动 ±20%；连接超时不小于 20 s
 backoff_test() ->

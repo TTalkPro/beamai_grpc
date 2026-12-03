@@ -16,6 +16,7 @@
 - JSON 映射（M5）：生成模块的 `to_json` / `from_json`（字段元数据 `'$json'/1`）+ 运行时 `bpb_json`（选项 emit_defaults / use_proto_names / enum_as_int / ignore_unknown、WKT 特殊格式、Any、扩展）；`bpb_wkt` 帮助函数；门面 `beamai_protobuf:to_json/2,3`、`from_json/2,3`。
 - conformance：`scripts/conformance.sh build | run`（runner 36.2 在 docker 里构建），binary + JSON 5648 个全过（含 Recommended），失败清单 `test/conformance/failure_list.txt` 只有 1 条有理由的 Recommended。
 - 二进制解码：tag 超过 5 字节或字段号超过 2^29-1 时报错。
+- gRPC 客户端连接管理（M10）：名字解析（`dns:///`、`ipv4:`、`ipv6:`、`unix:`、`unix-abstract:`，可登记自定义 scheme，重新解析与定期刷新）；负载均衡 behaviour `bgc_lb`（pick_first 按 A62、round_robin）；keepalive（A8）；GOAWAY 处理与透明重试；channel 空闲超时；service config（loadBalancingConfig、methodConfig、retryPolicy、retryThrottling）；A6 重试（含 pushback、提交、重试缓存、`grpc-previous-rpc-attempts`）。
 - gRPC 客户端基础（M9）：channel（静态地址、pick_first、连接状态机与退避、`persistent_term` 选择器、等待队列、wait-for-ready）；`bgc` 调用 API（unary 与流、接收背压、近似的发送背压、deadline、取消、压缩、消息大小上限、拦截器与消息钩子、telemetry）；TLS。
 - 生成的 server streaming 客户端桩在发送失败时返回错误（原来会崩溃）。
 - gRPC 服务端（M8）：cowboy 上的自定义 `cowboy_stream` 处理器；四种调用、拉模式流句柄、接收 / 发送背压、deadline、取消、错误与 details、压缩协商、消息与请求头大小上限、拦截器（含流消息钩子）、auth、telemetry、优雅停机、TLS（ALPN h2）、`child_spec/2`。

@@ -159,3 +159,55 @@ channel 空闲、service config / 重试、透明重试在 M10。
   （A62 的粘性 transient_failure）。用着的连接断了 channel 回 `idle`，有排队的调用就马上开始新一轮。
 - 选择器在 `persistent_term`（`{bgc_channel, Name}`）里，内容是 `#{channel, state, conn, config}`：channel
   级配置也放这里，调用方不必再问 channel 进程。
+
+## 10. M10 实现记录（2026-12-03）
+
+**gun 的限制**（gun 2.8.0）：
+
+- **GOAWAY 不通知连接的 owner**。gun 收到 GOAWAY 后只做两件事：last-stream-id 之后的流回
+  `{gun_error, _, Ref, {goaway, Code, Human}}`；之后新开的流回 `{gun_error, _, Ref, closing}`。debug data
+  丢掉了。所以：
+  - §2 的"收到 GOAWAY 转入 idle"由调用方触发：`bgc_call` 看到这两种错误时同步告诉 subchannel
+    （`bgc_subchannel:goaway/3`），subchannel 丢开这个连接（不关，让 gun 做完进行中的流）回 idle；
+  - §4 的 too_many_pings 只能按错误码 `enhance_your_calm` 判断，而且只有在有流被这个 GOAWAY 取消时
+    才看得到；空闲连接上的 GOAWAY 要等连接断开才知道，too_many_pings 在那种情况下发现不了；
+  - gun 在没有剩余流时收到 GOAWAY 会立刻断开，subchannel 的 `gun_down` 可能比调用方的报告先到：
+    subchannel 记住最近的连接，按它记 too_many_pings（每个连接最多翻倍一次）。
+  - 要彻底解决需要 gun 提供 GOAWAY 通知（例如 `{gun_notify, Pid, goaway, ...}`），可以给上游提补丁。
+- gun 本地的并发上限（`{stream_error, too_many_streams, _}`）不重试，按 unavailable 结束。
+
+**与 §2–§6 的出入**：
+
+- 名字解析不是单独的进程：channel 在第一次有调用时用一个临时进程做解析（dns 可能阻塞），结果发回
+  channel。重新解析的触发：用着的连接断了、对外进入 transient_failure；dns 受最小间隔（30 s）限制，
+  另有定期刷新（30 min）；解析失败且还没有地址时按退避重试（已排的更早的定时器不会被推迟）。
+  dns TXT 里的 service config（A2）不做，service config 只来自 channel 选项。
+- 地址：`{Host, Port}` 或 `{unix, Path}`（gun 的 `open_unix/2`；抽象地址以 NUL 开头）。
+- 对外状态由策略模块给出（`bgc_lb:state/2`），pick_first 按 A62 有粘性 transient_failure，不是 §2
+  写的简单聚合；round_robin 是简单聚合。
+- channel 空闲：调用方在 `counters` 里记进行中的调用数和累计调用数，channel 每 `idle_timeout / 10`
+  检查一次，实际在 `idle_timeout` 到 `1.1 × idle_timeout` 之间进入 idle。调用方进程在调用中途死掉时
+  计数不会减（channel 就不会再空闲），可以接受。
+- keepalive：gun 不暴露"上次收到数据的时间"，所以是"每 `time` 检查一次、有进行中的调用（或
+  `permit_without_calls`）就 PING"，不是 A8 的"`time` 内没有收到数据才 PING"。`time` 下限 10 s
+  （`min_time` 可调，只给测试用）。
+- 重试（A6）：
+  - 适用于四种调用；提交之前发出的消息缓存着（256 KiB），重试时在新的流上重放，关过发送方向的
+    也补 END_STREAM；收到响应头或超过缓存上限即提交；
+  - Trailers-Only 的失败、非 200 的 HTTP 响应、RST_STREAM、连接断开都按状态码走 retryPolicy；
+  - 透明重试：GOAWAY 之后被拒、REFUSED_STREAM，以及选到的连接恰好已退出（`DOWN noproc`），
+    一个调用最多 10 次；重试时绕开刚看到在关的连接（`bgc_channel:pick/4`）；
+  - 退避：`random(0, cur)`，cur 从 initialBackoff 起每次乘 multiplier、封顶 maxBackoff；有 pushback 时
+    等 pushback 毫秒，cur 回到 initialBackoff；
+  - throttling：令牌按千分之一存在 `atomics`（channel 级），重试只在令牌 > maxTokens / 2 时允许；
+    状态码在 retryableStatusCodes 里的失败尝试减 1，成功的调用加 tokenRatio；
+  - `grpc-previous-rpc-attempts` 计入透明重试；hedging 在 M12。
+- method config：`waitForReady` 被调用参数显式覆盖；`timeout` 与调用参数取早的；消息大小与 channel
+  选项取小的。
+- 新增 telemetry 事件 `[beamai_grpc, client, subchannel, state_change]`（`address`、`from`、`to`）。
+
+**测试中发现并修掉的竞态**：
+
+- 选到的连接恰好已退出时 `monitor` 立刻 `DOWN noproc`：请求没离开本机，改为透明重试；
+- 进入 transient_failure 时的重新解析会把解析失败的短退避定时器换成 30 s 的最小间隔定时器；
+- 上面说的 GOAWAY 与 `gun_down` 的先后。

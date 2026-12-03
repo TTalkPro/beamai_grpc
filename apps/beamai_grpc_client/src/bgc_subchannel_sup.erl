@@ -6,7 +6,7 @@
 -spec start_link() -> supervisor:startlink_ret().
 start_link() -> supervisor:start_link(?MODULE, []).
 
--spec start_subchannel(pid(), pid(), bgc_channel:address(), map()) -> supervisor:startchild_ret().
+-spec start_subchannel(pid(), pid(), bgc_resolver:address(), map()) -> supervisor:startchild_ret().
 start_subchannel(Sup, Channel, Addr, Opts) -> supervisor:start_child(Sup, [Channel, Addr, Opts]).
 
 init([]) ->

@@ -6,11 +6,11 @@
 -behaviour(supervisor).
 -export([start_link/3, init/1]).
 
--spec start_link(term(), [bgc_channel:address()], map()) -> supervisor:startlink_ret().
-start_link(Name, Addrs, Opts) -> supervisor:start_link(?MODULE, {Name, Addrs, Opts}).
+-spec start_link(term(), {module(), term()}, map()) -> supervisor:startlink_ret().
+start_link(Name, Target, Opts) -> supervisor:start_link(?MODULE, {Name, Target, Opts}).
 
-init({Name, Addrs, Opts}) ->
+init({Name, Target, Opts}) ->
     {ok, {#{strategy => one_for_all, intensity => 5, period => 10},
           [#{id => subchannels, start => {bgc_subchannel_sup, start_link, []}, type => supervisor},
-           #{id => channel, start => {bgc_channel, start_link, [Name, Addrs, Opts, self()]},
+           #{id => channel, start => {bgc_channel, start_link, [Name, Target, Opts, self()]},
              shutdown => 5000}]}}.

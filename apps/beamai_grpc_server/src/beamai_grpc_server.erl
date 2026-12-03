@@ -15,7 +15,7 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `transport` | `tcp` | `tcp`（h2c，prior knowledge）或 `tls`（ALPN h2） |
-| `port` / `ip` | `50051` / 全部地址 | `port => 0` 由系统分配，用 `port/1` 取 |
+| `port` / `ip` | `50051` / 全部地址 | `port => 0` 由系统分配，用 `port/1` 取；`ip => {local, Path}` 是 unix socket（`port` 写 0，路径不超过 108 字节） |
 | `tls_opts` | `[]` | `tls` 时的 ssl 选项（证书等） |
 | `services` | — | `[ImplModule]`，或 `#{ServiceName => #{module, pb}}` |
 | `unary_interceptors` / `stream_interceptors` | `[]` | 第一个在最外层（§6） |

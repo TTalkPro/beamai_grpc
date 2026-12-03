@@ -1,0 +1,182 @@
+-module(bgc_service_config).
+-moduledoc """
+service config（designs/grpc-client.md §6；service_config.md、gRFC A2 / A6 的子集），JSON 映射：
+
+- `loadBalancingConfig`：`[{"pick_first": {"shuffleAddressList": bool}} | {"round_robin": {}}]`，取第一个
+  认识的；也认旧字段 `loadBalancingPolicy: "round_robin"`。
+- `methodConfig[]`：`name: [{service, method}]`；只写 service 是服务级缺省，`{}`（或 service 为空）
+  是全局缺省；字段 `timeout`（Duration 字符串，如 `"1.5s"`）、`waitForReady`、
+  `maxRequestMessageBytes`、`maxResponseMessageBytes`、`retryPolicy`。
+- `retryPolicy`：`maxAttempts`（≥ 2，超过 5 按 5）、`initialBackoff`、`maxBackoff`、`backoffMultiplier`、
+  `retryableStatusCodes`（名字如 `"UNAVAILABLE"` 或数字）。都必填，不合法时整份配置不合法（A6）。
+- `retryThrottling`：`maxTokens`（1–1000）、`tokenRatio`（> 0，精确到 0.001）。
+
+解析结果：
+
+```erlang
+#{lb => undefined | {pick_first, #{shuffle := boolean()}} | {round_robin, #{}},
+  methods => #{{Service, Method} | {Service, '_'} | '_' => method_config()},
+  throttling => undefined | #{max_tokens := pos_integer(), token_ratio_milli := pos_integer()}}
+```
+""".
+
+-export([parse/1, method_config/3, empty/0]).
+
+-export_type([t/0, method_config/0, retry_policy/0]).
+
+-type retry_policy() :: #{max_attempts := 2..5, initial_backoff := pos_integer(), max_backoff := pos_integer(),
+                          multiplier := float(), codes := [beamai_grpc:status()]}.
+-type method_config() :: #{timeout => pos_integer(), wait_for_ready => boolean(), max_request => non_neg_integer(),
+                           max_response => non_neg_integer(), retry => retry_policy()}.
+-type t() :: #{lb := undefined | {pick_first, #{shuffle := boolean()}} | {round_robin, #{}},
+               methods := #{term() => method_config()},
+               throttling := undefined | #{max_tokens := pos_integer(), token_ratio_milli := pos_integer()}}.
+
+-spec empty() -> t().
+empty() -> #{lb => undefined, methods => #{}, throttling => undefined}.
+
+-doc "解析 JSON 文本或已解码的 map（键是二进制）。".
+-spec parse(binary() | map()) -> {ok, t()} | {error, term()}.
+parse(Json) when is_binary(Json) ->
+    try json:decode(Json) of
+        M when is_map(M) -> parse(M);
+        _ -> {error, not_an_object}
+    catch
+        error:R -> {error, {bad_json, R}}
+    end;
+parse(M) when is_map(M) ->
+    try
+        {ok, #{lb => lb(M), methods => methods(maps:get(<<"methodConfig">>, M, [])),
+               throttling => throttling(maps:get(<<"retryThrottling">>, M, undefined))}}
+    catch
+        throw:{bad, R} -> {error, R}
+    end.
+
+-doc "某个方法生效的配置：精确匹配 > 服务级 > 全局；都没有时 `#{}`。".
+-spec method_config(t(), binary(), binary()) -> method_config().
+method_config(#{methods := Ms}, Service, Method) ->
+    case Ms of
+        #{{Service, Method} := C} -> C;
+        #{{Service, '_'} := C} -> C;
+        #{'_' := C} -> C;
+        _ -> #{}
+    end.
+
+%%--------------------------------------------------------------------
+
+bad(R) -> throw({bad, R}).
+
+lb(#{<<"loadBalancingConfig">> := L}) when is_list(L) ->
+    first_lb(L);
+lb(#{<<"loadBalancingConfig">> := _}) -> bad(bad_load_balancing_config);
+lb(#{<<"loadBalancingPolicy">> := P}) ->
+    case string:lowercase(P) of
+        <<"round_robin">> -> {round_robin, #{}};
+        <<"pick_first">> -> {pick_first, #{shuffle => false}};
+        _ -> bad({unknown_lb_policy, P})
+    end;
+lb(_) -> undefined.
+
+first_lb([]) -> bad(no_supported_lb_policy);
+first_lb([M | T]) when is_map(M), map_size(M) =:= 1 ->
+    case maps:to_list(M) of
+        [{<<"pick_first">>, C}] when is_map(C) -> {pick_first, #{shuffle => maps:get(<<"shuffleAddressList">>, C, false) =:= true}};
+        [{<<"round_robin">>, C}] when is_map(C) -> {round_robin, #{}};
+        _ -> first_lb(T)
+    end;
+first_lb(_) -> bad(bad_load_balancing_config).
+
+methods(L) when is_list(L) ->
+    lists:foldl(fun(MC, Acc) ->
+                        C = method(MC),
+                        Names = names(maps:get(<<"name">>, MC, [])),
+                        lists:foldl(fun(N, A) ->
+                                            case maps:is_key(N, A) of
+                                                true -> bad({duplicate_name, N});
+                                                false -> A#{N => C}
+                                            end
+                                    end, Acc, Names)
+                end, #{}, L);
+methods(_) -> bad(bad_method_config).
+
+names(L) when is_list(L) -> [name(N) || N <- L];
+names(_) -> bad(bad_name).
+
+name(N) when is_map(N) ->
+    case {maps:get(<<"service">>, N, <<>>), maps:get(<<"method">>, N, <<>>)} of
+        {<<>>, <<>>} -> '_';
+        {<<>>, _} -> bad({method_without_service, N});
+        {S, <<>>} when is_binary(S) -> {S, '_'};
+        {S, M} when is_binary(S), is_binary(M) -> {S, M};
+        _ -> bad({bad_name, N})
+    end;
+name(N) -> bad({bad_name, N}).
+
+method(MC) when is_map(MC) ->
+    Fs = [{timeout, <<"timeout">>, fun duration/1},
+          {wait_for_ready, <<"waitForReady">>, fun bool/1},
+          {max_request, <<"maxRequestMessageBytes">>, fun non_neg/1},
+          {max_response, <<"maxResponseMessageBytes">>, fun non_neg/1},
+          {retry, <<"retryPolicy">>, fun retry/1}],
+    maps:from_list([{K, F(V)} || {K, J, F} <- Fs, (V = maps:get(J, MC, undefined)) =/= undefined]);
+method(_) -> bad(bad_method_config).
+
+retry(R) when is_map(R) ->
+    Get = fun(K) ->
+                  case maps:get(K, R, undefined) of
+                      undefined -> bad({retry_policy_missing, K});
+                      V -> V
+                  end
+          end,
+    Max = case Get(<<"maxAttempts">>) of
+              N when is_integer(N), N >= 2 -> min(N, 5);
+              N -> bad({bad_max_attempts, N})
+          end,
+    Mult = case Get(<<"backoffMultiplier">>) of
+               X when is_number(X), X > 0 -> float(X);
+               X -> bad({bad_backoff_multiplier, X})
+           end,
+    Codes = case Get(<<"retryableStatusCodes">>) of
+                [_ | _] = Cs -> [code(C) || C <- Cs];
+                Cs -> bad({bad_retryable_status_codes, Cs})
+            end,
+    #{max_attempts => Max, initial_backoff => duration(Get(<<"initialBackoff">>)),
+      max_backoff => duration(Get(<<"maxBackoff">>)), multiplier => Mult, codes => Codes};
+retry(R) -> bad({bad_retry_policy, R}).
+
+code(N) when is_integer(N), N >= 0, N =< 16 -> bg_status:from_int(N);
+code(B) when is_binary(B) ->
+    case [S || S <- bg_status:all(), bg_status:name(S) =:= string:uppercase(B)] of
+        [S] -> S;
+        [] -> bad({bad_status_code, B})
+    end;
+code(C) -> bad({bad_status_code, C}).
+
+throttling(undefined) -> undefined;
+throttling(#{<<"maxTokens">> := Max, <<"tokenRatio">> := Ratio})
+  when is_integer(Max), Max >= 1, Max =< 1000, is_number(Ratio), Ratio > 0 ->
+    #{max_tokens => Max, token_ratio_milli => max(1, trunc(Ratio * 1000))};
+throttling(T) -> bad({bad_retry_throttling, T}).
+
+%% Duration 的 JSON 写法："1.5s"，最多 9 位小数；转成毫秒（向上取整，至少 1）
+duration(B) when is_binary(B) ->
+    case re:run(B, <<"^([0-9]+)(?:\\.([0-9]{1,9}))?s$">>, [{capture, all_but_first, binary}]) of
+        {match, [S]} -> positive(binary_to_integer(S) * 1000000000);
+        {match, [S, F]} ->
+            Frac = binary_to_integer(F) * pow10(9 - byte_size(F)),
+            positive(binary_to_integer(S) * 1000000000 + Frac);
+        nomatch -> bad({bad_duration, B})
+    end;
+duration(D) -> bad({bad_duration, D}).
+
+positive(0) -> bad(zero_duration);
+positive(Ns) -> (Ns + 999999) div 1000000.
+
+pow10(0) -> 1;
+pow10(N) -> 10 * pow10(N - 1).
+
+bool(B) when is_boolean(B) -> B;
+bool(B) -> bad({bad_bool, B}).
+
+non_neg(N) when is_integer(N), N >= 0 -> N;
+non_neg(N) -> bad({bad_size, N}).

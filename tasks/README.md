@@ -15,7 +15,7 @@
 | M7 gRPC 公共库 | [M7-grpc-common.md](M7-grpc-common.md) | M0（status details 部分要 M4） | ☑ |
 | M8 服务端 | [M8-grpc-server.md](M8-grpc-server.md) | M6、M7 | ☑ |
 | M9 客户端基础 | [M9-grpc-client.md](M9-grpc-client.md) | M6、M7 | ☑ |
-| M10 客户端连接管理 | [M10-client-connectivity.md](M10-client-connectivity.md) | M9 | ☐ |
+| M10 客户端连接管理 | [M10-client-connectivity.md](M10-client-connectivity.md) | M9 | ☑ |
 | M11 内置服务 + 互通 + 基准 | [M11-services-interop.md](M11-services-interop.md) | M8、M9 | ☐ |
 | M12 后续 | [M12-later.md](M12-later.md) | — | ☐ |
 
