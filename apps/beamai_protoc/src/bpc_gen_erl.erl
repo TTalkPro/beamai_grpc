@@ -22,7 +22,7 @@
 """.
 
 -export([generate/3, module_name/3, model/3, bootstrapped/0]).
--export([q/1, s/1, fmt/2, join/2, var/2]).
+-export([q/1, s/1, fmt/2, join/2, var/2, render/1]).
 
 -export_type([model/0, message/0, field/0]).
 
@@ -97,7 +97,8 @@ header(#{module := Mod, file := File} = M) ->
 
 escape(B) -> string:replace(unicode:characters_to_list(B), "\"", "\\\"", all).
 
-%% 文本 → 语法树 → erl_prettypr
+-doc "源码文本 → 语法树 → erl_prettypr 输出（第一行注释原样保留），返回 UTF-8 二进制。".
+-spec render(iodata()) -> binary().
 render(Text) ->
     Src = unicode:characters_to_list(unicode:characters_to_binary(Text)),
     {ok, Toks, _} = erl_scan:string(Src, 1, [text]),

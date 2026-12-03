@@ -361,7 +361,8 @@ Opts:
 Output :: #{proto := Path, erl := Path, hrl := Path, module := atom(), deps := [Path]}
 ```
 
-- 命令行：`apps/beamai_protoc` 构建出 escript `beamai_protoc`，参数风格向 protoc 靠拢：`-I`、`--erl_out`、`--hrl_out`、`--descriptor_set_out`、`--experimental_editions`。
+- 命令行：`rebar3 escriptize` 构建出 escript `beamai_protoc`（`beamai_protoc_cli`），参数风格向 protoc 靠拢：`-I` / `--proto_path`、`--erl_out`、`--hrl_out`、`--grpc_out=server,client`、`--descriptor_set_out`、`--module_name_prefix` / `--module_name_suffix` / `--module_name`、`--oneof`、`--no_json`、`--no_unknown`、`--experimental_editions`、`--fatal_warnings`。诊断按 protoc 格式写 stderr，有错退出码 1，参数错误 2。内置 .proto 随归档分发，启动时解到用户缓存目录。
+- API 另有选项 `grpc`（生成桩，见 rebar3-plugin.md §5）、`code => false`（只写 descriptor）；输出里的 `imports` 是传递 import 的磁盘路径（插件做增量用）。
 - 不做 protoc 插件协议（`CodeGeneratorRequest`）。理由是不依赖 protoc 安装；如果以后需要，可以在 IR 之上补，见 M12。
 
 ## 10. 风险与未决

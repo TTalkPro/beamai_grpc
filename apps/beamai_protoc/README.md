@@ -3,3 +3,8 @@
 .proto 编译器：proto2、proto3、Edition 2023/2024，输出 Erlang 模块。
 
 设计：[protoc.md](../../designs/protoc.md)
+
+API：`beamai_protoc:compile_file/2`、`compile_files/2`、`parse/2`。
+
+命令行：`rebar3 escriptize` 后 `_build/default/bin/beamai_protoc -I proto --erl_out=src proto/foo.proto`，
+`--help` 看全部参数。

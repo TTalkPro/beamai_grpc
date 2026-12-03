@@ -8,7 +8,7 @@
 `descriptor` 选项传入）；自举的第一轮还没有 descriptor 编码器，生成为报错。
 """.
 
--export([functions/1]).
+-export([functions/1, erlang_name/1]).
 
 -import(bpc_gen_erl, [q/1, fmt/2, join/2]).
 
@@ -72,7 +72,8 @@ service_def(#{name := SN, methods := Ms}) ->
                     idempotency := Idem} <- Ms],
     fmt("#{name => ~ts, methods => [~ts]}", [q(SN), join(", ", Methods)]).
 
-%% SayHello → say_hello
+-doc "方法 / service 名转 Erlang 原子：`SayHello` → `say_hello`。".
+-spec erlang_name(binary()) -> atom().
 erlang_name(Name) ->
     S = unicode:characters_to_list(Name),
     list_to_atom(string:lowercase(snake(S, []))).

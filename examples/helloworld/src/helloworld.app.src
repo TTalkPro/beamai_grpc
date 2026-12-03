@@ -1,0 +1,7 @@
+{application, helloworld, [
+    {description, "beamai_grpc example: generated protobuf code and gRPC stubs"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [kernel, stdlib, beamai_protobuf]},
+    {env, []}
+]}.

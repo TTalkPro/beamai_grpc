@@ -16,6 +16,9 @@ beamai_protoc:compile_file("proto/helloworld.proto", [{include_paths, ["proto"]}
 - `oneof`（`tagged` | `flat`）、`preserve_unknown`（缺省 true）；
 - `experimental_editions`、`warnings_as_errors`；
 - `descriptor_set_out`：把被编译文件的 FileDescriptorSet 写到这个文件（与 protoc 同格式）；
+- `grpc`：生成 gRPC 桩，`[server, client]` 的子集，或 `[{server, true}, {client, true}]` 的写法，
+  `true` 等于两个都要（缺省不生成）；桩写到 `out_erl`；
+- `code`：`false` 时不写 .erl / .hrl（只要 `descriptor_set_out` 时用）；
 - `return_warnings`：成功时返回 `{ok, Outputs, Warnings}`。
 
 `google/protobuf` 下自举进 beamai_protobuf 的文件（descriptor 与 WKT）不再生成，
@@ -27,7 +30,9 @@ beamai_protoc:compile_file("proto/helloworld.proto", [{include_paths, ["proto"]}
 -export_type([output/0]).
 
 -type output() :: #{proto := file:filename(), erl := file:filename() | none,
-                    hrl := file:filename() | none, module := module(), deps := [binary()]}.
+                    hrl := file:filename() | none, module := module(), deps := [binary()],
+                    grpc := [file:filename()], imports := [file:filename()]}.
+%% imports：这个文件传递 import 到的全部文件的磁盘路径（不含自己），供增量编译判断
 
 -doc "编译一个 .proto 文件。".
 -spec compile_file(file:filename(), list() | map()) ->
@@ -92,12 +97,13 @@ front(Paths, Opts) ->
 
 output(Name, Path, #{irs := Irs} = Result, Opts) ->
     GOpts = maps:with([module_name_prefix, module_name_suffix, module_name, oneof,
-                       preserve_unknown], Opts),
+                       preserve_unknown, json], Opts),
     Deps = maps:get(dependency, maps:get(Name, Irs)),
-    case lists:member(Name, bpc_gen_erl:bootstrapped()) of
+    Base = #{proto => Path, deps => Deps, grpc => [], imports => imports(Name, Result)},
+    case lists:member(Name, bpc_gen_erl:bootstrapped()) orelse maps:get(code, Opts, true) =:= false of
         true ->
-            #{proto => Path, erl => none, hrl => none, deps => Deps,
-              module => bpc_gen_erl:module_name(Name, maps:get(Name, Irs), GOpts)};
+            Base#{erl => none, hrl => none,
+                  module => bpc_gen_erl:module_name(Name, maps:get(Name, Irs), GOpts)};
         false ->
             #{module := Mod, erl := Erl, hrl := Hrl} = bpc_gen_erl:generate(Name, Result, GOpts),
             ErlDir = maps:get(out_erl, Opts, "."),
@@ -108,7 +114,41 @@ output(Name, Path, #{irs := Irs} = Result, Opts) ->
             ok = filelib:ensure_dir(HrlPath),
             ok = write_if_changed(ErlPath, Erl),
             ok = write_if_changed(HrlPath, Hrl),
-            #{proto => Path, erl => ErlPath, hrl => HrlPath, module => Mod, deps => Deps}
+            Stubs = case grpc_which(Opts) of
+                        [] -> [];
+                        Which ->
+                            Model = bpc_gen_erl:model(Name, Result, GOpts#{descriptor => none}),
+                            [begin
+                                 P = filename:join(ErlDir, atom_to_list(SMod) ++ ".erl"),
+                                 ok = write_if_changed(P, Text),
+                                 P
+                             end || {SMod, Text} <- bpc_gen_grpc:generate(Model, Which)]
+                    end,
+            Base#{erl => ErlPath, hrl => HrlPath, module => Mod, grpc => Stubs}
+    end.
+
+grpc_which(Opts) ->
+    case maps:get(grpc, Opts, []) of
+        false -> [];
+        true -> [server, client];
+        L when is_list(L) ->
+            [K || K <- [server, client],
+                  lists:member(K, L) orelse proplists:get_value(K, [X || X <- L, is_tuple(X)]) =:= true]
+    end.
+
+%% 传递 import 闭包（磁盘路径）
+imports(Name, #{files := Files}) ->
+    Closure = closure([Name], Files, []) -- [Name],
+    lists:sort([unicode:characters_to_list(maps:get(path, maps:get(N, Files))) || N <- Closure,
+                                                                                  is_map_key(N, Files)]).
+
+closure([], _Files, Acc) -> Acc;
+closure([N | Rest], Files, Acc) ->
+    case lists:member(N, Acc) of
+        true -> closure(Rest, Files, Acc);
+        false ->
+            Deps = case Files of #{N := #{deps := D}} -> D; #{} -> [] end,
+            closure(Deps ++ Rest, Files, [N | Acc])
     end.
 
 %% 内容没变就不写，避免下游无谓地重新编译

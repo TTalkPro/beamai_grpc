@@ -25,6 +25,13 @@ import 图的遍历、成环检测在 `bpc_front` 里做：protoc 是在构建�
 -doc "内置 .proto 目录（`beamai_protobuf/priv/proto`）。".
 -spec builtin_dir() -> file:filename_all().
 builtin_dir() ->
+    case application:get_env(beamai_protoc, builtin_proto_dir) of
+        {ok, D} -> D;
+        undefined -> builtin_dir_default()
+    end.
+
+%% 应用环境 builtin_proto_dir 可以改（escript 把内置 .proto 解到缓存目录后用）
+builtin_dir_default() ->
     case code:priv_dir(beamai_protobuf) of
         {error, bad_name} ->
             %% 未作为应用加载时（例如直接从源码树跑）按相对位置找

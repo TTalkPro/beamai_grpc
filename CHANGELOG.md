@@ -16,4 +16,7 @@
 - JSON 映射（M5）：生成模块的 `to_json` / `from_json`（字段元数据 `'$json'/1`）+ 运行时 `bpb_json`（选项 emit_defaults / use_proto_names / enum_as_int / ignore_unknown、WKT 特殊格式、Any、扩展）；`bpb_wkt` 帮助函数；门面 `beamai_protobuf:to_json/2,3`、`from_json/2,3`。
 - conformance：`scripts/conformance.sh build | run`（runner 36.2 在 docker 里构建），binary + JSON 5648 个全过（含 Recommended），失败清单 `test/conformance/failure_list.txt` 只有 1 条有理由的 Recommended。
 - 二进制解码：tag 超过 5 字节或字段号超过 2^29-1 时报错。
+- rebar3 插件（M6）：`rebar3 protobuf compile | clean | descriptor`，增量（清单 + 内容哈希）、依赖的 `priv/proto` 进 include 路径；gRPC 桩 `<pkg>_<svc>_bhvr` / `<pkg>_<svc>_client`（编译器选项 `grpc`）；示例 `examples/helloworld` 与验收脚本 `scripts/check-examples.sh`。
+- 命令行 `beamai_protoc`（escript，`rebar3 escriptize`），参数风格同 protoc。
+- `beamai_protoc` 选项 `code => false`（只写 descriptor）；输出带传递 import 列表 `imports`。
 - `beamai_protobuf/priv/proto`：内置 protoc 36.2 发行包的 .proto（BSD-3）与 googleapis `google/rpc`（Apache-2.0），附各自许可证。

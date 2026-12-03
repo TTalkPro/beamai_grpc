@@ -11,7 +11,7 @@
 | M3 编译器中端 + IR 对拍 | [M3-protoc-middle.md](M3-protoc-middle.md) | M2 | ☑ |
 | M4 代码生成 + 自举 | [M4-protoc-codegen.md](M4-protoc-codegen.md) | M1、M3 | ☑ |
 | M5 JSON + conformance | [M5-json-conformance.md](M5-json-conformance.md) | M4 | ☑ |
-| M6 rebar3 插件 | [M6-rebar3-plugin.md](M6-rebar3-plugin.md) | M4 | ☐ |
+| M6 rebar3 插件 | [M6-rebar3-plugin.md](M6-rebar3-plugin.md) | M4 | ☑ |
 | M7 gRPC 公共库 | [M7-grpc-common.md](M7-grpc-common.md) | M0（status details 部分要 M4） | ☐ |
 | M8 服务端 | [M8-grpc-server.md](M8-grpc-server.md) | M6、M7 | ☐ |
 | M9 客户端基础 | [M9-grpc-client.md](M9-grpc-client.md) | M6、M7 | ☐ |
