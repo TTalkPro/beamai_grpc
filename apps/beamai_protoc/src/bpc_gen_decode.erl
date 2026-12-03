@@ -25,26 +25,30 @@
 -spec functions(bpc_gen_erl:model()) -> iodata().
 functions(#{messages := Msgs, ext_msgs := XMsgs, enum_refs := Refs} = M) ->
     Real = [Msg || #{map_entry := false} = Msg <- Msgs],
-    [api(Real),
+    [api(Real, M),
      [message(Msg, M) || Msg <- Real ++ XMsgs],
      ext_api(XMsgs),
      [enum_decoder(E) || E <- maps:values(Refs)]].
 
-api(Real) ->
+api(Real, M) ->
     [case Real of
          [] -> [];
-         _ -> ["-spec decode_msg(binary(), atom()) -> map().\n",
-               "-spec decode_msg(binary(), atom(), list() | map()) -> map().\n"]
+         _ -> ["-spec decode_msg(binary(), atom()) -> term().\n",
+               "-spec decode_msg(binary(), atom(), list() | map()) -> term().\n"]
      end,
      "decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).\n",
      "decode_msg(Bin, Name, Opts) when is_binary(Bin) ->\n",
      "    O = '$dopts'(Opts),\n",
      "    {Msg, _} = '$decode'(Bin, Name, maps:get(max_depth, O), O, none),\n",
-     "    Msg.\n",
+     decode_boundary(M), ".\n",
      "-doc false.\n-spec '$decode'(binary(), atom(), non_neg_integer(), map(), none | pos_integer()) -> {map(), binary()}.\n",
      [fmt("'$decode'(Bin, ~ts, D, O, End) -> d_~b(Bin, #{}, D, O, End);\n", [q(N), I])
       || #{name := N, id := I} <- Real],
      "'$decode'(_Bin, Name, _D, _O, _End) -> erlang:error({protobuf_decode, unknown_message, #{message => Name}}).\n"].
+
+decode_boundary(#{msg_format := F}) when F =:= records; F =:= native_records ->
+    "    '$from_map'(Msg, Name)";
+decode_boundary(_M) -> "    Msg".
 
 ext_api([]) -> [];
 ext_api(XMsgs) ->

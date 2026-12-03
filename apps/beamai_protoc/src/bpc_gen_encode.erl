@@ -23,19 +23,24 @@ functions(#{messages := Msgs, ext_msgs := XMsgs, enum_refs := Refs} = M) ->
      ext_api(XMsgs),
      [enum_encoder(E) || E <- maps:values(Refs)]].
 
-api(Real, _M) ->
+api(Real, M) ->
     Specs = case Real of
                 [] -> [];
-                _ -> ["-spec encode_msg(map(), atom()) -> iodata().\n",
-                      "-spec encode_msg(map(), atom(), list() | map()) -> iodata().\n"]
+                _ -> ["-spec encode_msg(term(), atom()) -> iodata().\n",
+                      "-spec encode_msg(term(), atom(), list() | map()) -> iodata().\n"]
             end,
     [Specs,
      "encode_msg(Msg, Name) -> encode_msg(Msg, Name, []).\n",
-     "encode_msg(Msg, Name, Opts) -> '$encode'(Msg, Name, '$eopts'(Opts)).\n",
+     encode_boundary(M), ".\n",
      "-doc false.\n-spec '$encode'(map(), atom(), map()) -> iodata().\n",
      [fmt("'$encode'(Msg, ~ts, O) -> e_~b(Msg, O);\n", [q(N), I])
       || #{name := N, id := I} <- Real],
      "'$encode'(_Msg, Name, _O) -> erlang:error({protobuf_encode, unknown_message, #{message => Name}}).\n"].
+
+encode_boundary(#{msg_format := F}) when F =:= records; F =:= native_records ->
+    "encode_msg(Msg, Name, Opts) -> '$encode'('$to_map'(Msg, Name), Name, '$eopts'(Opts))";
+encode_boundary(_M) ->
+    "encode_msg(Msg, Name, Opts) -> '$encode'(Msg, Name, '$eopts'(Opts))".
 
 ext_api([]) -> [];
 ext_api(XMsgs) ->

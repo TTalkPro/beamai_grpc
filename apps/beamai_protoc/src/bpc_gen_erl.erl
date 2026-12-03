@@ -21,14 +21,16 @@
 - `beamai_protobuf` 自带的 descriptor 与 WKT 文件固定叫 `google_protobuf_<基名>_pb`。
 """.
 
--export([generate/3, module_name/3, model/3, bootstrapped/0]).
+-export([generate/3, module_name/3, model/3, bootstrapped/0, bootstrapped_modules/0]).
 -export([q/1, s/1, fmt/2, join/2, var/2, render/1]).
 
 -export_type([model/0, message/0, field/0]).
 
 -type opts() :: #{module_name_prefix => string(), module_name_suffix => string(),
                   module_name => by_file | by_package, oneof => tagged | flat,
-                  preserve_unknown => boolean(), json => boolean(), descriptor => binary() | none,
+                  preserve_unknown => boolean(), json => boolean(),
+                  msg_format => maps | records | native_records,
+                  descriptor => binary() | none,
                   atom() => term()}.
 -type field() :: map().
 -type message() :: map().
@@ -47,6 +49,15 @@
 -spec bootstrapped() -> [binary()].
 bootstrapped() -> ?BOOTSTRAPPED.
 
+-doc "自举进 beamai_protobuf 的 .proto 对应模块；这些模块固定用 map 消息表示。".
+-spec bootstrapped_modules() -> [atom()].
+bootstrapped_modules() ->
+    [google_protobuf_any_pb, google_protobuf_api_pb, google_protobuf_compiler_plugin_pb,
+     google_protobuf_descriptor_pb, google_protobuf_duration_pb, google_protobuf_empty_pb,
+     google_protobuf_field_mask_pb, google_protobuf_source_context_pb,
+     google_protobuf_struct_pb, google_protobuf_timestamp_pb, google_protobuf_type_pb,
+     google_protobuf_wrappers_pb].
+
 %%====================================================================
 %% 总入口
 %%====================================================================
@@ -61,17 +72,27 @@ generate(File, Result, Opts) ->
     M = model(File, Result, Opts),
     Funs = bpc_gen_encode:functions(M) ++ bpc_gen_decode:functions(M)
         ++ bpc_gen_merge:functions(M) ++ bpc_gen_verify:functions(M)
-        ++ bpc_gen_introspect:functions(M) ++ bpc_gen_json:functions(M),
+        ++ bpc_gen_introspect:functions(M) ++ bpc_gen_json:functions(M)
+        ++ record_functions(M),
     Header = header(M),
-    Types = bpc_gen_types:types(M),
+    Types = [bpc_gen_records:definitions(M), bpc_gen_types:types(M)],
     Erl = render([Header, Types, Funs, bpc_gen_helpers:select(Funs)]),
     #{module => maps:get(module, M), erl => Erl, hrl => bpc_gen_types:hrl(M)}.
+
+record_functions(#{msg_format := F} = M) when F =/= maps ->
+    bpc_gen_records:functions(M);
+record_functions(_M) -> [].
 
 header(#{module := Mod, file := File} = M) ->
     Exports = ["encode_msg/2", "encode_msg/3", "decode_msg/2", "decode_msg/3", "merge_msgs/3",
                "verify_msg/2", "file_name/0", "package/0", "message_names/0", "enum_names/0",
                "enum_symbol/2", "enum_value/2", "descriptor/0", "dependencies/0", "services/0",
                "service/1", "extensions/0"]
+        ++ case {maps:get(msg_format, M, maps), maps:get(messages, M, [])} of
+               {maps, _} -> [];
+               {_, []} -> [];
+               _ -> ["'$to_map'/2", "'$from_map'/2"]
+           end
         ++ case maps:get(json, M) of
                true -> ["to_json/2", "to_json/3", "from_json/2", "from_json/3"];
                false -> []
@@ -124,15 +145,45 @@ render(Text) ->
     Src = unicode:characters_to_list(unicode:characters_to_binary(Text)),
     {ok, Toks, _} = erl_scan:string(Src, 1, [text]),
     Forms = split_forms(Toks, [], []),
-    Trees = [case erl_parse:parse_form(F) of
-                 {ok, Form} -> Form;
-                 {error, {Line, Mod, Why}} ->
-                     erlang:error({generated_code_syntax, Line, Mod:format_error(Why),
-                                   source_line(Src, Line)})
-             end || F <- Forms],
+    {Trees, RawForms} = parse_forms(Src, Forms, [], []),
     Out = erl_prettypr:format(erl_syntax:form_list(Trees),
                               [{paper, 100}, {ribbon, 90}, {encoding, utf8}]),
-    unicode:characters_to_binary([first_comment(Src), Out, "\n"]).
+    unicode:characters_to_binary([first_comment(Src), RawForms, Out, "\n"]).
+
+%% OTP 28 的解析器还不认识 native records 的 -record #Name{}/-export_record。
+%% 这几个 form 原样保留，等支持该实验语法的 OTP 可以直接编译。
+parse_forms(_Src, [], Trees, Raw) ->
+    {lists:reverse(Trees), lists:reverse(Raw)};
+parse_forms(Src, [F | Rest], Trees, Raw) ->
+    case erl_parse:parse_form(F) of
+        {ok, Form} -> parse_forms(Src, Rest, [Form | Trees], Raw);
+        {error, {Line, Mod, Why}} ->
+            case native_record_form(F) of
+                true -> parse_forms(Src, Rest, Trees, [raw_form(F) | Raw]);
+                false ->
+                    erlang:error({generated_code_syntax, Line, Mod:format_error(Why),
+                                  source_line(Src, Line)})
+            end
+    end.
+
+native_record_form([{'-', _}, {atom, _, record}, {'#', _} | _]) -> true;
+native_record_form([{'-', _}, {atom, _, Tag} | _])
+    when Tag =:= export_record; Tag =:= import_record -> true;
+native_record_form(_) -> false.
+
+raw_form(Toks) ->
+    [case Toks of
+         [{'-', _}, {atom, _, record}, {'#', _} | Rest] ->
+             ["-record #", token_texts(Rest)];
+         _ ->
+             token_texts(Toks)
+     end, "\n"].
+
+token_texts(Toks) ->
+    lists:join("", [begin
+                        {text, Prop} = lists:keyfind(text, 1, element(2, T)),
+                        Prop
+                    end || T <- Toks]).
 
 first_comment(Src) ->
     [L | _] = string:split(Src, "\n"),
@@ -233,12 +284,19 @@ model(File, #{irs := Irs, resolved := AllRes} = Result, Opts) ->
       enum_refs => Refs1, services => services(Ir, Pkg, Mods, Index), extensions => Ext,
       deps => Deps, opts => Opts, mods => Mods,
       oneof_mode => maps:get(oneof, Opts, tagged),
+      msg_format => msg_format(Opts),
       preserve_unknown => maps:get(preserve_unknown, Opts, true),
       json => maps:get(json, Opts, true),
       descriptor => case maps:find(descriptor, Opts) of
                         {ok, D} -> D;
                         error -> bpc_gen_descriptor:runtime(File, Result)
                     end}.
+
+msg_format(Opts) ->
+    case maps:get(msg_format, Opts, maps) of
+        Format when Format =:= maps; Format =:= records; Format =:= native_records -> Format;
+        Other -> erlang:error({badarg, {msg_format, Other}})
+    end.
 
 %% IR 里 protoc 算好的 json_name；没有时按 protoc 的规则算（去下划线、后一字母大写）
 json_name(#{json_name := J}) -> J;

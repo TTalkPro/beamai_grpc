@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 生成器消息表示选项 `msg_format`（`maps` 缺省 / `records` / `native_records`）：`records` 在
+  encode / decode / merge / verify / JSON 公共 API 边界转换 record，内部仍用 map；`native_records`
+  在 `.erl` 里生成 Erlang 实验语法的 native record 并导出，`.hrl` 用 `-import_record` 引用。命令行
+  `--msg_format`、protoc 插件 `msg_format` 和 rebar3 插件 `msg_format` 都已接入。
 - protoc 插件 `protoc-gen-beamai`：读取 `CodeGeneratorRequest`，按与直接编译一致的规则生成消息代码和
   gRPC 桩；支持模块名、oneof、JSON、未知字段与 `grpc=server|client|both` 参数（`scripts/check-plugin.sh`）。
 - 服务端选项 `reflection` 可以给 `#{deps => all | none}`：`none` 时 reflection 只回请求的文件、不带传递依赖

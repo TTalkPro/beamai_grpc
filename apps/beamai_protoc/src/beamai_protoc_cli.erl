@@ -10,7 +10,8 @@ beamai_protoc [选项] FILE.proto...
   --grpc_out=server,client          生成 gRPC 桩（写到 --erl_out）
   --descriptor_set_out=FILE         写 FileDescriptorSet（与 protoc 同格式）
   --module_name_prefix=S --module_name_suffix=S --module_name=by_file|by_package
-  --oneof=tagged|flat  --no_json  --no_unknown  --experimental_editions
+  --msg_format=maps|records|native_records  --oneof=tagged|flat  --no_json
+  --no_unknown  --experimental_editions
   --fatal_warnings  --version  -h, --help
 ```
 
@@ -101,6 +102,9 @@ option(["module_name", "by_file"]) -> set(module_name, by_file);
 option(["module_name", "by_package"]) -> set(module_name, by_package);
 option(["oneof", "tagged"]) -> set(oneof, tagged);
 option(["oneof", "flat"]) -> set(oneof, flat);
+option(["msg_format", "maps"]) -> set(msg_format, maps);
+option(["msg_format", "records"]) -> set(msg_format, records);
+option(["msg_format", "native_records"]) -> set(msg_format, native_records);
 option(["grpc_out", Which]) ->
     Ks = [case K of "server" -> server; "client" -> client end
           || K <- string:lexemes(Which, ","), K =:= "server" orelse K =:= "client"],
@@ -127,6 +131,9 @@ usage() ->
     "  --module_name_suffix=S      Suffix for generated module names (default _pb).\n"
     "  --module_name=by_file|by_package\n"
     "  --oneof=tagged|flat         Oneof representation (default tagged).\n"
+    "  --msg_format=maps|records|native_records\n"
+    "                              Message representation (default maps; records are\n"
+    "                              converted at the public API boundary).\n"
     "  --no_json                   Do not generate to_json / from_json.\n"
     "  --no_unknown                Drop unknown fields when decoding.\n"
     "  --experimental_editions     Allow edition UNSTABLE.\n"

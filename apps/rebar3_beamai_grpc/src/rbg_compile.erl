@@ -9,7 +9,7 @@ clean、descriptor。不调用 rebar3 的 API，provider 只负责取配置、�
 - `include_paths`：缺省等于 `protos`；之后依次是各依赖的 `priv/proto`、内置目录；
 - `out_erl` / `out_hrl`：缺省 `"src/pb"` / `"include"`；
 - `module_name_prefix`、`module_name_suffix`、`module_name`、`oneof`、`json`、
-  `preserve_unknown`、`experimental_editions`：原样交给 `beamai_protoc`；
+  `preserve_unknown`、`msg_format`、`experimental_editions`：原样交给 `beamai_protoc`；
 - `grpc`：`[{server, boolean()}, {client, boolean()}]`，缺省两个都生成（有 service 时）。
 
 增量：清单 `<base_dir>/beamai_protoc/<app>.manifest` 记录插件版本、选项哈希，以及每个
@@ -122,7 +122,8 @@ compile_opts(#{dir := Dir} = Ctx) ->
     Grpc = [K || K <- [server, client], proplists:get_value(K, cfg(grpc, [], Ctx), true) =:= true],
     Pass = maps:from_list([{K, V} || {K, V} <- maps:get(config, Ctx),
                                      lists:member(K, [module_name_prefix, module_name_suffix, module_name,
-                                                      oneof, json, preserve_unknown, experimental_editions])]),
+                                                      oneof, json, preserve_unknown, msg_format,
+                                                      experimental_editions])]),
     Pass#{include_paths => Incs,
           out_erl => abs(cfg(out_erl, "src/pb", Ctx), Dir),
           out_hrl => abs(cfg(out_hrl, "include", Ctx), Dir),

@@ -20,13 +20,17 @@ functions(#{messages := Msgs} = M) ->
          _ -> "-spec verify_msg(term(), atom()) -> ok | {error, {[atom()], term()}}.\n"
      end,
      "verify_msg(Msg, Name) ->\n",
-     "    try '$verify'(Msg, Name, []) of _ -> ok\n",
+     verify_boundary(M), "\n",
      "    catch throw:{'$verify', P, R} -> {error, {lists:reverse(P), R}}\n",
      "    end.\n",
      "-doc false.\n-spec '$verify'(term(), atom(), [atom()]) -> ok.\n",
      [fmt("'$verify'(Msg, ~ts, P) -> v_~b(Msg, P);\n", [q(N), I]) || #{name := N, id := I} <- Real],
      "'$verify'(_Msg, Name, P) -> throw({'$verify', P, {unknown_message, Name}}).\n",
      [message(Msg, M) || Msg <- Real]].
+
+verify_boundary(#{msg_format := F}) when F =:= records; F =:= native_records ->
+    "    try '$verify'('$to_map'(Msg, Name), Name, []) of _ -> ok";
+verify_boundary(_M) -> "    try '$verify'(Msg, Name, []) of _ -> ok".
 
 message(#{id := Id, fields := Fs, oneofs := Oneofs}, M) ->
     Req = [q(FN) || #{required := true, name := FN} <- Fs],

@@ -12,7 +12,8 @@ protoc 插件模式（`protoc-gen-beamai`，designs/protoc.md §9）：protoc �
 
 - `module_name_prefix` / `module_name_suffix` / `module_name`（`by_file` | `by_package`）；
 - `grpc`（`server` / `client` / 两者，用逗号分隔）：同时生成 gRPC 桩；
-- `oneof`（`tagged` | `flat`）、`no_json`、`no_unknown`。
+- `oneof`（`tagged` | `flat`）、`no_json`、`no_unknown`；
+- `msg_format`（`maps` 缺省 | `records` | `native_records`）。
 
 限制：editions 文件依赖 `FeatureSet` 的解析，`descriptor.proto` 里的默认值表来自内置 proto；
 自定义特性（`FeatureSet` 的扩展）不解析。
@@ -93,7 +94,7 @@ strip_source(F) ->
 
 out(File, Result, Opts) ->
     GOpts = maps:with([module_name_prefix, module_name_suffix, module_name, oneof,
-                       preserve_unknown, json], Opts),
+                       preserve_unknown, json, msg_format], Opts),
     #{module := Mod, erl := Erl, hrl := Hrl} = bpc_gen_erl:generate(File, Result, GOpts),
     Base = #{name => unicode:characters_to_binary(atom_to_list(Mod) ++ ".erl"),
              content => unicode:characters_to_binary(Erl)},
@@ -128,6 +129,9 @@ opt("module_name", "by_file", Acc) -> Acc#{module_name => by_file};
 opt("module_name", "by_package", Acc) -> Acc#{module_name => by_package};
 opt("oneof", "tagged", Acc) -> Acc#{oneof => tagged};
 opt("oneof", "flat", Acc) -> Acc#{oneof => flat};
+opt("msg_format", "maps", Acc) -> Acc#{msg_format => maps};
+opt("msg_format", "records", Acc) -> Acc#{msg_format => records};
+opt("msg_format", "native_records", Acc) -> Acc#{msg_format => native_records};
 opt("no_json", _, Acc) -> Acc#{json => false};
 opt("no_unknown", _, Acc) -> Acc#{preserve_unknown => false};
 opt("grpc", V, Acc) ->

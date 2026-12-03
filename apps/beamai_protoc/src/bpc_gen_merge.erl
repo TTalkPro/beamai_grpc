@@ -19,9 +19,9 @@ functions(#{messages := Msgs} = M) ->
     Real = [Msg || #{map_entry := false} = Msg <- Msgs],
     [case Real of
          [] -> [];
-         _ -> "-spec merge_msgs(map(), map(), atom()) -> map().\n"
+         _ -> "-spec merge_msgs(term(), term(), atom()) -> term().\n"
      end,
-     "merge_msgs(A, B, Name) -> '$merge'(A, B, Name).\n",
+     merge_boundary(M), ".\n",
      "-doc false.\n-spec '$merge'(map(), map(), atom()) -> map().\n",
      [fmt("'$merge'(A, B, ~ts) -> m_~b(A, B);\n", [q(N), I]) || #{name := N, id := I} <- Real],
      "'$merge'(_A, _B, Name) -> erlang:error({protobuf_merge, unknown_message, #{message => Name}}).\n",
@@ -35,6 +35,10 @@ message(#{id := Id, fields := Fs, oneofs := Oneofs}, M) ->
      fmt("mf_~b('$unknown', V, #{'$unknown' := Old} = Acc) -> Acc#{'$unknown' := <<Old/binary, V/binary>>};\n", [Id]),
      fmt("mf_~b('$extensions', V, #{'$extensions' := Old} = Acc) -> Acc#{'$extensions' := maps:merge(Old, V)};\n", [Id]),
      fmt("mf_~b(K, V, Acc) -> Acc#{K => V}.\n", [Id])].
+
+merge_boundary(#{msg_format := F}) when F =:= records; F =:= native_records ->
+    "merge_msgs(A, B, Name) -> '$from_map'('$merge'('$to_map'(A, Name), '$to_map'(B, Name), Name), Name)";
+merge_boundary(_M) -> "merge_msgs(A, B, Name) -> '$merge'(A, B, Name)".
 
 field(#{kind := map, name := FN}, _M) ->
     [fmt("(~ts, V, #{~ts := Old} = Acc) -> Acc#{~ts := maps:merge(Old, V)}", [q(FN), q(FN), q(FN)])];

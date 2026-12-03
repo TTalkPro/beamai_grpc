@@ -29,14 +29,27 @@ Type :: 标量原子 | {enum, Module, EnumName, Closed} | {message, Module, MsgN
 functions(#{json := false}) -> [];
 functions(#{messages := Msgs, ext_msgs := XMsgs, module := Mod} = M) ->
     Real = [Msg || #{map_entry := false} = Msg <- Msgs] ++ XMsgs,
-    ["-spec to_json(map(), atom()) -> json:encode_value().\n",
-     fmt("to_json(Msg, Name) -> bpb_json:to_json(~ts, Msg, Name, []).\n", [q(Mod)]),
-     "-spec to_json(map(), atom(), list() | map()) -> json:encode_value().\n",
-     fmt("to_json(Msg, Name, Opts) -> bpb_json:to_json(~ts, Msg, Name, Opts).\n", [q(Mod)]),
-     "-spec from_json(term(), atom()) -> map().\n",
-     fmt("from_json(Term, Name) -> bpb_json:from_json(~ts, Term, Name, []).\n", [q(Mod)]),
-     "-spec from_json(term(), atom(), list() | map()) -> map().\n",
-     fmt("from_json(Term, Name, Opts) -> bpb_json:from_json(~ts, Term, Name, Opts).\n", [q(Mod)]),
+    Target = q(Mod),
+    {ValueType, ToCall, FromCall} =
+        case maps:get(msg_format, M, maps) of
+            F when F =:= records; F =:= native_records ->
+                {"term()",
+                 ["bpb_json:to_json(", Target, ", '$to_map'(Msg, Name), Name, Opts)"],
+                 ["'$from_map'(bpb_json:from_json(", Target,
+                  ", Term, Name, Opts), Name)"]};
+            _ ->
+                {"map()",
+                 ["bpb_json:to_json(", Target, ", Msg, Name, Opts)"],
+                 ["bpb_json:from_json(", Target, ", Term, Name, Opts)"]}
+        end,
+    ["-spec to_json(", ValueType, ", atom()) -> json:encode_value().\n",
+     ["to_json(Msg, Name) -> ", entry(ToCall), ".\n"],
+     ["-spec to_json(", ValueType, ", atom(), list() | map()) -> json:encode_value().\n"],
+     fmt("to_json(Msg, Name, Opts) -> ~ts.\n", [ToCall]),
+     ["-spec from_json(term(), atom()) -> ", ValueType, ".\n"],
+     ["from_json(Term, Name) -> ", entry(FromCall), ".\n"],
+     ["-spec from_json(term(), atom(), list() | map()) -> ", ValueType, ".\n"],
+     fmt("from_json(Term, Name, Opts) -> ~ts.\n", [FromCall]),
      "-doc false.\n-spec '$json'(atom()) -> map().\n",
      [fmt("'$json'(~ts) -> ~ts;\n", [q(N), meta(Msg, M)]) || #{name := N} = Msg <- Real],
      fmt("'$json'(Name) -> erlang:error({protobuf_json, unknown_message, #{message => Name, module => ~ts}}).\n",
@@ -59,3 +72,7 @@ type(#{kind := K, msg := {Where, N}}, #{module := Mod}) when K =:= message; K =:
     fmt("{message, ~ts, ~ts}", [q(case Where of local -> Mod; _ -> Where end), q(N)]);
 type(#{kind := scalar, type := T}, _M) ->
     q(T).
+
+entry(Call) ->
+    %% 两个参数的入口沿用三个参数的表达式，只把 Opts 换成 []
+    unicode:characters_to_binary(string:replace(Call, ", Opts)", ", [])", all)).

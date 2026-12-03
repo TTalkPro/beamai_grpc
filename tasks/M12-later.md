@@ -12,7 +12,9 @@
 - ☑ reflection 的依赖返回方式可配：服务端选项 `reflection => #{deps => all | none}`（`none` 只回请求的文件），
   缺省 `all`（与 grpc-go 一致）。
 
-- ☐ records / native records 消息格式（`{msg_format, records | native_records}`）。
+- ☑ records / native records 消息格式（`{msg_format, records | native_records}`）：公共 API 在
+  `'$to_map'/2` / `'$from_map'/2` 边界转换，内部递归 / JSON / 扩展继续用 map；`native_records`
+  输出 Erlang 实验语法（`-record #Name{}`、`-export_record` / `-import_record`）。
 - ☐ grpc-web（PROTOCOL-WEB.md），以 cowboy 中间层的形式实现。
 - ☐ hedging（A6 的另一半）、service config 从 DNS TXT 获取（A2）。
 - ☐ binary logging、channelz、ORCA。

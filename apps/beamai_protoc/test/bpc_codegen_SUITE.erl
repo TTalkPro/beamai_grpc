@@ -15,7 +15,8 @@ all() ->
     [closed_enum_unknown, open_enum_unknown, packed_and_expanded, wire_type_mismatch,
      unknown_fields, max_depth, required_fields, utf8, implicit_presence, negative_int32,
      last_wins_and_merge, delimited_editions, deterministic, oneof_flat, merge_msgs,
-     verify_msg, extensions, descriptor, module_naming, errors, introspection, api, enum_only].
+     verify_msg, extensions, descriptor, module_naming, errors, introspection, api,
+     record_messages, record_wkt, native_record_text, enum_only].
 
 %%--------------------------------------------------------------------
 
@@ -333,6 +334,57 @@ api(Config) ->
                  unicode:characters_to_list(beamai_protoc:format_error(E))),
     {ok, Ir} = beamai_protoc:parse(filename:join(Dir, "proto/b.proto"), #{}),
     ?assertMatch(#{name := <<"b.proto">>, message_type := [#{name := <<"B">>}]}, Ir).
+
+record_messages(Config) ->
+    Mod = gen(Config,
+              [{"rf.proto", <<"syntax = \"proto3\"; package rf;
+message S { int32 x = 1; repeated int32 xs = 2; map<string,int32> m = 3; }
+message M { optional int32 a = 1; S s = 2; repeated S rs = 3;
+  oneof o { S os = 4; int32 oi = 5; } }
+">>}],
+              [{msg_format, records}]),
+    Map = #{a => 1, s => #{x => 2, xs => [3], m => #{<<"k">> => 4}}, rs => [#{x => 5}],
+            o => {os, #{x => 6}}},
+    Rec = Mod:'$from_map'(Map, 'rf.M'),
+    ?assertEqual({'rf.M', 1, {'rf.S', 2, [3], #{<<"k">> => 4}, <<>>},
+                  [{'rf.S', 5, [], #{}, <<>>}], {os, {'rf.S', 6, [], #{}, <<>>}}, <<>>},
+                 Rec),
+    Dec = Mod:decode_msg(iolist_to_binary(Mod:encode_msg(Rec, 'rf.M')), 'rf.M'),
+    Expected = Mod:'$to_map'(Rec, 'rf.M'),
+    ?assertEqual(Rec, Dec),
+    ?assertEqual(Expected, Mod:'$to_map'(Dec, 'rf.M')),
+    Json = Mod:to_json(Rec, 'rf.M'),
+    ?assertEqual(Expected, Mod:'$to_map'(Mod:from_json(Json, 'rf.M'), 'rf.M')),
+    ?assertEqual(ok, Mod:verify_msg(Rec, 'rf.M')),
+    Empty = Mod:'$from_map'(#{}, 'rf.M'),
+    ?assertEqual(Expected, Mod:'$to_map'(Mod:merge_msgs(Rec, Empty, 'rf.M'), 'rf.M')).
+
+record_wkt(Config) ->
+    Mod = gen(Config,
+              [{"rw.proto", <<"syntax = \"proto3\"; package rw;
+import \"google/protobuf/timestamp.proto\";
+message M { google.protobuf.Timestamp t = 1; }
+">>}],
+              [{msg_format, records}]),
+    %% 自举 WKT 保持 map 表示，map 边界需要给出完整 map。
+    Rec = Mod:'$from_map'(#{t => #{seconds => 5, nanos => 0}}, 'rw.M'),
+    Dec = Mod:decode_msg(iolist_to_binary(Mod:encode_msg(Rec, 'rw.M')), 'rw.M'),
+    ?assertEqual(Rec, Dec),
+    ?assertEqual(#{t => #{seconds => 5, nanos => 0}}, Mod:'$to_map'(Dec, 'rw.M')).
+
+native_record_text(Config) ->
+    Dir = filename:join(?config(priv_dir, Config), "native"),
+    ok = write(filename:join(Dir, "nf.proto"),
+               <<"syntax = \"proto3\"; package nf; message M { int32 a = 1; }">>),
+    {ok, [#{erl := Erl, hrl := Hrl}]} =
+        beamai_protoc:compile_file(filename:join(Dir, "nf.proto"),
+                                   [{msg_format, native_records}, {out_erl, Dir},
+                                    {out_hrl, Dir}, {include_paths, [Dir]}]),
+    {ok, ErlSrc} = file:read_file(Erl),
+    {ok, HrlSrc} = file:read_file(Hrl),
+    ?assertNotEqual(nomatch, binary:match(ErlSrc, <<"-record #">>)),
+    ?assertNotEqual(nomatch, binary:match(ErlSrc, <<"-export_record">>)),
+    ?assertNotEqual(nomatch, binary:match(HrlSrc, <<"-import_record">>)).
 
 %% 只有枚举的文件（如 google/rpc/code.proto）：消息函数照常报 unknown_message，枚举可用；
 %% 消息相关函数和枚举编码函数带 nowarn_function（否则 dialyzer 报 no_return / 不可能的 guard）

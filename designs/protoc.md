@@ -256,10 +256,11 @@ FileDescriptorProtoMap 的形状与 gpb（maps + strings_as_binaries + preserve_
   - 选项 `{module_name_prefix, P}` / `{module_name_suffix, S}` 可以改前后缀。
   - 选项 `{module_name, by_package}` 改用包名生成：`foo.bar` → `foo_bar_pb`。
   - 不同目录下的同名文件冲突时，编译器报错，并提示用 `by_package`。
-- 同时生成一个 `.hrl`，只包含 `-type` 和枚举宏，供下游 `-include_lib`。records 格式留到 M12。
+- 同时生成一个 `.hrl`，只包含 `-type` 和枚举宏；`records` 时另带 record 定义，
+  `native_records` 时用 `-import_record` 引用 `.erl` 里的 native record 定义。
 - 代码用 `erl_syntax` 构造，`erl_prettypr` 打印成可读的 `.erl`。生成的代码不用 parse transform，dialyzer 可以直接分析，每个函数都有 `-spec`。
 
-### 8.2 消息表示（第一版只做 maps）
+### 8.2 消息表示（缺省 maps，可选 records / native records）
 
 | protobuf | Erlang |
 |---|---|
@@ -278,6 +279,12 @@ FileDescriptorProtoMap 的形状与 gpb（maps + strings_as_binaries + preserve_
 | 未知字段 | 键 `'$unknown'`，值为原始字节 `binary()`；选项 `preserve_unknown` 缺省为 true |
 | 扩展 | 键 `'$extensions'`，值为 `#{FieldNumber => Value}`，由扩展注册表编解码（见运行时设计） |
 
+`{msg_format, records | native_records}` 只改变公共 API 的消息表示：record 定义在公共 API
+边界转换（`'$to_map'/2` / `'$from_map'/2`），内部 `'$encode' / '$decode' / '$merge' / '$verify'`
+和 JSON 运行时继续用 map。跨模块消息字段假定对端使用相同的 `msg_format`；自举 WKT 模块固定用
+map。`native_records` 是 Erlang 实验语法（`-record #Name{}`、`-export_record` /
+`-import_record`），需要支持该语法的 OTP。
+
 字段名原子用 `.proto` 原名，不做大小写转换。
 
 ### 8.3 生成模块的 API
@@ -286,12 +293,12 @@ FileDescriptorProtoMap 的形状与 gpb（maps + strings_as_binaries + preserve_
 %% 消息
 encode_msg(Msg, MsgName) -> iodata().          % MsgName :: 'pkg.Message'
 encode_msg(Msg, MsgName, Opts) -> iodata().    % Opts: deterministic（map 按 key 排序）
-decode_msg(Bin, MsgName) -> map().
-decode_msg(Bin, MsgName, Opts) -> map().       % Opts: max_depth、discard_unknown
-merge_msgs(A, B, MsgName) -> map().
+decode_msg(Bin, MsgName) -> map() 或 record().
+decode_msg(Bin, MsgName, Opts) -> map() 或 record(). % Opts: max_depth、discard_unknown
+merge_msgs(A, B, MsgName) -> map() 或 record().
 verify_msg(Msg, MsgName) -> ok | {error, {Path, Reason}}.   % Path 为字段路径
 to_json(Msg, MsgName [, Opts]) -> json:encode_value().   % 转调 bpb_json，规则见运行时设计 §5
-from_json(Term, MsgName [, Opts]) -> map().              % 字段元数据由内部导出的 '$json'/1 提供
+from_json(Term, MsgName [, Opts]) -> map() 或 record().  % 字段元数据由内部导出的 '$json'/1 提供
 
 %% 内省
 file_name() -> <<"helloworld.proto">>.
@@ -355,13 +362,14 @@ beamai_protoc:parse(Path, Opts) -> {ok, Ir} | {error, ...}   % 只到 IR，供�
 Opts:
   {include_paths, [Dir]}, {out_erl, Dir}, {out_hrl, Dir},
   {module_name_prefix, S}, {module_name_suffix, S}, {module_name, by_file | by_package},
-  {oneof, tagged | flat}, {preserve_unknown, boolean()}, {json, boolean()},
+  {oneof, tagged | flat}, {msg_format, maps | records | native_records},
+  {preserve_unknown, boolean()}, {json, boolean()},
   {experimental_editions, boolean()}, {warnings_as_errors, boolean()},
   {descriptor_set_out, File}             % 与 protoc 同格式，主要用于对拍
 Output :: #{proto := Path, erl := Path, hrl := Path, module := atom(), deps := [Path]}
 ```
 
-- 命令行：`rebar3 escriptize` 构建出 escript `beamai_protoc`（`beamai_protoc_cli`），参数风格向 protoc 靠拢：`-I` / `--proto_path`、`--erl_out`、`--hrl_out`、`--grpc_out=server,client`、`--descriptor_set_out`、`--module_name_prefix` / `--module_name_suffix` / `--module_name`、`--oneof`、`--no_json`、`--no_unknown`、`--experimental_editions`、`--fatal_warnings`。诊断按 protoc 格式写 stderr，有错退出码 1，参数错误 2。内置 .proto 随归档分发，启动时解到用户缓存目录。
+- 命令行：`rebar3 escriptize` 构建出 escript `beamai_protoc`（`beamai_protoc_cli`），参数风格向 protoc 靠拢：`-I` / `--proto_path`、`--erl_out`、`--hrl_out`、`--grpc_out=server,client`、`--descriptor_set_out`、`--module_name_prefix` / `--module_name_suffix` / `--module_name`、`--oneof`、`--msg_format=maps|records|native_records`、`--no_json`、`--no_unknown`、`--experimental_editions`、`--fatal_warnings`。诊断按 protoc 格式写 stderr，有错退出码 1，参数错误 2。内置 .proto 随归档分发，启动时解到用户缓存目录。
 - API 另有选项 `grpc`（生成桩，见 rebar3-plugin.md §5）、`code => false`（只写 descriptor）；输出里的 `imports` 是传递 import 的磁盘路径（插件做增量用）。
 - protoc 插件：escript 同时是 `protoc-gen-beamai`。protoc 把请求写到 stdin，插件把响应写回 stdout；实现见
   `bpc_plugin`。
@@ -375,7 +383,7 @@ protoc -I proto --plugin=protoc-gen-beamai=_build/default/bin/beamai_protoc \
 - 请求里的 `FileDescriptorProto` 直接当 IR 用（`bpc_ir` 与 descriptor 形状相同）；不再走解析、链接、选项解释。
   FeatureSet 缺省值仍由 `bpc_features` 按内置 descriptor.proto 现场算，所以产物与直接编译保持一致。
 - `--beamai_out=<插件参数>:<输出目录>`，参数用逗号分隔：`module_name_prefix` / `module_name_suffix` /
-  `module_name`、`oneof`、`grpc=server|client|both`、`no_json`、`no_unknown`。
+  `module_name`、`oneof`、`msg_format`、`grpc=server|client|both`、`no_json`、`no_unknown`。
 - 限制：editions 的自定义 FeatureSet 扩展不解析。真实 protoc 验收：`scripts/check-plugin.sh`。
 
 ## 10. 风险与未决

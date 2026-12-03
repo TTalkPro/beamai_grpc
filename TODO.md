@@ -1,6 +1,7 @@
 # TODO
 
-M0～M11 已完成（M11 = c75dfe4）。下面是全部未完成项，均不排期；来源见每条后面的链接。
+M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 tasks/M12-later.md 的 ☑）。
+下面是全部未完成项，均不排期；来源见每条后面的链接。
 任务的正式记录仍在 [tasks/M12-later.md](tasks/M12-later.md)，两边一起改。
 
 ## 等上游
@@ -50,7 +51,9 @@ M0～M11 已完成（M11 = c75dfe4）。下面是全部未完成项，均不排�
 
 ## protobuf / 编译器
 
-- [ ] records / native records 消息格式（`{msg_format, records | native_records}`）。
+- [x] records / native records 消息格式（`{msg_format, records | native_records}`）。
+  → 已实现：公共 API 边界做 map ↔ record 转换，内部编码 / 解码 / 合并 / 校验 / JSON 继续用 map；
+  `native_records` 生成 Erlang 实验语法。
 - [x] protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）。（[protoc.md](designs/protoc.md)）
 - [ ] text format 完整实现（目前只有选项聚合值所需的子集）。
 

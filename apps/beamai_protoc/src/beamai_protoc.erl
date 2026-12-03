@@ -14,6 +14,7 @@ beamai_protoc:compile_file("proto/helloworld.proto", [{include_paths, ["proto"]}
 - `out_erl`、`out_hrl`：输出目录，缺省为 `.`，`out_hrl` 缺省同 `out_erl`；
 - `module_name_prefix`、`module_name_suffix`、`module_name`（`by_file` | `by_package`）；
 - `oneof`（`tagged` | `flat`）、`preserve_unknown`（缺省 true）；
+- `msg_format`（`maps` 缺省 | `records` | `native_records`），record 只在公共 API 边界出现；
 - `experimental_editions`、`warnings_as_errors`；
 - `descriptor_set_out`：把被编译文件的 FileDescriptorSet 写到这个文件（与 protoc 同格式）；
 - `grpc`：生成 gRPC 桩，`[server, client]` 的子集，或 `[{server, true}, {client, true}]` 的写法，
@@ -97,7 +98,7 @@ front(Paths, Opts) ->
 
 output(Name, Path, #{irs := Irs} = Result, Opts) ->
     GOpts = maps:with([module_name_prefix, module_name_suffix, module_name, oneof,
-                       preserve_unknown, json], Opts),
+                       preserve_unknown, json, msg_format], Opts),
     Deps = maps:get(dependency, maps:get(Name, Irs)),
     Base = #{proto => Path, deps => Deps, grpc => [], imports => imports(Name, Result)},
     case lists:member(Name, bpc_gen_erl:bootstrapped()) orelse maps:get(code, Opts, true) =:= false of

@@ -29,7 +29,13 @@ enum_type(#{name := N, values := Vs, closed := Closed}) ->
                                    end,
     fmt("-type ~ts() :: ~ts.\n", [q(N), join(" | ", Alts)]).
 
-msg_type(#{name := N, fields := Fs, oneofs := Oneofs, ext_ranges := Ranges}, M) ->
+msg_type(#{name := N} = Msg, M) ->
+    case maps:get(msg_format, M, maps) of
+        maps -> map_msg_type(Msg, M);
+        _ -> fmt("-type ~ts() :: #'~ts'{}.\n", [q(N), N])
+    end.
+
+map_msg_type(#{name := N, fields := Fs, oneofs := Oneofs, ext_ranges := Ranges}, M) ->
     Plain = [[q(FN), " => ", field_type(F, M)] || #{name := FN, oneof := none} = F <- Fs],
     OneofTs = case maps:get(oneof_mode, M) of
                   tagged ->
@@ -82,6 +88,7 @@ hrl(#{module := Mod, file := File, enums := Enums} = M) ->
     Guard = string:uppercase(atom_to_list(Mod)) ++ "_HRL",
     Text = [fmt("%% 由 beamai_protoc 从 ~ts 生成，不要手工修改。\n", [File]),
             fmt("-ifndef(~s).\n-define(~s, true).\n\n", [Guard, Guard]),
+            bpc_gen_records:header(M), "\n",
             types(M), "\n",
             [[fmt("-define(~ts, ~b).\n", [q(list_to_atom(atom_to_list(EN) ++ "." ++ atom_to_list(A))), V])
               || {A, V} <- Vs]
