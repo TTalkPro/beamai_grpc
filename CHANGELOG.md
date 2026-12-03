@@ -13,4 +13,7 @@
 - 诊断输出改成与 protoc 完全相同：错误不带 `error:` 前缀，按产生顺序输出。
 - beamai_protoc 代码生成（M4）：maps 表示的编码 / 解码 / 合并 / 校验 / 内省（`bpc_gen_*`），对外 API `beamai_protoc:compile_file/2` 等；descriptor 与 WKT 自举进 beamai_protobuf（`scripts/bootstrap.sh [--check]`）；与 gpb 随机对拍一致；基准见 `designs/bench-protobuf.md`。
 - beamai_protobuf 运行时：`bpb_registry`（惰性扫描 + 显式注册）、`bpb_ext`（扩展惰性解码）、`bpb_descriptor`、门面 `beamai_protobuf`。
+- JSON 映射（M5）：生成模块的 `to_json` / `from_json`（字段元数据 `'$json'/1`）+ 运行时 `bpb_json`（选项 emit_defaults / use_proto_names / enum_as_int / ignore_unknown、WKT 特殊格式、Any、扩展）；`bpb_wkt` 帮助函数；门面 `beamai_protobuf:to_json/2,3`、`from_json/2,3`。
+- conformance：`scripts/conformance.sh build | run`（runner 36.2 在 docker 里构建），binary + JSON 5648 个全过（含 Recommended），失败清单 `test/conformance/failure_list.txt` 只有 1 条有理由的 Recommended。
+- 二进制解码：tag 超过 5 字节或字段号超过 2^29-1 时报错。
 - `beamai_protobuf/priv/proto`：内置 protoc 36.2 发行包的 .proto（BSD-3）与 googleapis `google/rpc`（Apache-2.0），附各自许可证。

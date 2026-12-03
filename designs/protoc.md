@@ -290,8 +290,8 @@ decode_msg(Bin, MsgName) -> map().
 decode_msg(Bin, MsgName, Opts) -> map().       % Opts: max_depth、discard_unknown
 merge_msgs(A, B, MsgName) -> map().
 verify_msg(Msg, MsgName) -> ok | {error, {Path, Reason}}.   % Path 为字段路径
-to_json(Msg, MsgName [, Opts]) -> json:encode_value().
-from_json(Term, MsgName [, Opts]) -> map().
+to_json(Msg, MsgName [, Opts]) -> json:encode_value().   % 转调 bpb_json，规则见运行时设计 §5
+from_json(Term, MsgName [, Opts]) -> map().              % 字段元数据由内部导出的 '$json'/1 提供
 
 %% 内省
 file_name() -> <<"helloworld.proto">>.

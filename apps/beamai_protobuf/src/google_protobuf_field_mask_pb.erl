@@ -20,9 +20,13 @@
          dependencies/0,
          services/0,
          service/1,
-         extensions/0]).
+         extensions/0,
+         to_json/2,
+         to_json/3,
+         from_json/2,
+         from_json/3]).
 
--export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3]).
+-export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3, '$json'/1]).
 
 -export_type(['google.protobuf.FieldMask'/0]).
 
@@ -86,7 +90,7 @@ d_1(<<10, R/binary>>, A, D, O, End) ->
     V = '$utf8'(V0, 'google.protobuf.FieldMask', paths),
     d_1(R1, A#{paths => [V | maps:get(paths, A, [])]}, D, O, End);
 d_1(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
         {Key, R} when Key =:= 10 -> d_1(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
         {Key, R} ->
@@ -209,6 +213,39 @@ service(Name) -> erlang:error({unknown_service, Name}).
 
 extensions() -> [].
 
+-spec to_json(map(), atom()) -> json:encode_value().
+
+to_json(Msg, Name) -> bpb_json:to_json(google_protobuf_field_mask_pb, Msg, Name, []).
+
+-spec to_json(map(), atom(), list() | map()) -> json:encode_value().
+
+to_json(Msg, Name, Opts) ->
+    bpb_json:to_json(google_protobuf_field_mask_pb, Msg, Name, Opts).
+
+-spec from_json(term(), atom()) -> map().
+
+from_json(Term, Name) ->
+    bpb_json:from_json(google_protobuf_field_mask_pb, Term, Name, []).
+
+-spec from_json(term(), atom(), list() | map()) -> map().
+
+from_json(Term, Name, Opts) ->
+    bpb_json:from_json(google_protobuf_field_mask_pb, Term, Name, Opts).
+
+-doc(false).
+
+-spec '$json'(atom()) -> map().
+
+'$json'('google.protobuf.FieldMask') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => paths, json => <<"paths">>, number => 1, label => repeated,
+             presence => explicit, oneof => none, type => string}]};
+'$json'(Name) ->
+    erlang:error({protobuf_json,
+                  unknown_message,
+                  #{message => Name, module => google_protobuf_field_mask_pb}}).
+
 '$v'(N) when N < 128 -> <<N>>;
 '$v'(N) when N < 16384 -> <<1:1, N:7, (N bsr 7)>>;
 '$v'(N) when N < 2097152 -> <<1:1, N:7, 1:1, (N bsr 7):7, (N bsr 14)>>;
@@ -229,6 +266,13 @@ extensions() -> [].
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
     {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
 '$dv'(B) -> '$dv'(B, 0, 0).
+
+'$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
+'$dtag'(B) ->
+    case '$dv'(B) of
+        {K, R} when byte_size(B) - byte_size(R) =< 5, K bsr 3 =< 536870911 -> {K, R};
+        _ -> erlang:error({protobuf_decode, invalid_field_number, #{}})
+    end.
 
 '$dv'(<<1:1, X:7, R/binary>>, S, Acc) when S < 63 -> '$dv'(R, S + 7, Acc bor (X bsl S));
 '$dv'(<<0:1, X:7, R/binary>>, S, Acc) when S < 70 ->

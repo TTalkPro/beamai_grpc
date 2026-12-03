@@ -28,7 +28,7 @@
 
 -type opts() :: #{module_name_prefix => string(), module_name_suffix => string(),
                   module_name => by_file | by_package, oneof => tagged | flat,
-                  preserve_unknown => boolean(), descriptor => binary() | none,
+                  preserve_unknown => boolean(), json => boolean(), descriptor => binary() | none,
                   atom() => term()}.
 -type field() :: map().
 -type message() :: map().
@@ -60,7 +60,7 @@ generate(File, Result, Opts) ->
     M = model(File, Result, Opts),
     Funs = bpc_gen_encode:functions(M) ++ bpc_gen_decode:functions(M)
         ++ bpc_gen_merge:functions(M) ++ bpc_gen_verify:functions(M)
-        ++ bpc_gen_introspect:functions(M),
+        ++ bpc_gen_introspect:functions(M) ++ bpc_gen_json:functions(M),
     Header = header(M),
     Types = bpc_gen_types:types(M),
     Erl = render([Header, Types, Funs, bpc_gen_helpers:select(Funs)]),
@@ -70,8 +70,13 @@ header(#{module := Mod, file := File} = M) ->
     Exports = ["encode_msg/2", "encode_msg/3", "decode_msg/2", "decode_msg/3", "merge_msgs/3",
                "verify_msg/2", "file_name/0", "package/0", "message_names/0", "enum_names/0",
                "enum_symbol/2", "enum_value/2", "descriptor/0", "dependencies/0", "services/0",
-               "service/1", "extensions/0"],
+               "service/1", "extensions/0"]
+        ++ case maps:get(json, M) of
+               true -> ["to_json/2", "to_json/3", "from_json/2", "from_json/3"];
+               false -> []
+           end,
     Internal = ["'$encode'/3", "'$decode'/5", "'$merge'/3", "'$verify'/3"]
+        ++ case maps:get(json, M) of true -> ["'$json'/1"]; false -> [] end
         ++ case maps:get(ext_msgs, M) of
                [] -> [];
                _ -> ["'$encode_ext'/3", "'$decode_ext'/4"]
@@ -207,10 +212,20 @@ model(File, #{irs := Irs, resolved := AllRes} = Result, Opts) ->
       deps => Deps, opts => Opts, mods => Mods,
       oneof_mode => maps:get(oneof, Opts, tagged),
       preserve_unknown => maps:get(preserve_unknown, Opts, true),
+      json => maps:get(json, Opts, true),
       descriptor => case maps:find(descriptor, Opts) of
                         {ok, D} -> D;
                         error -> bpc_gen_descriptor:runtime(File, Result)
                     end}.
+
+%% IR 里 protoc 算好的 json_name；没有时按 protoc 的规则算（去下划线、后一字母大写）
+json_name(#{json_name := J}) -> J;
+json_name(#{name := N}) -> camel(N, false, <<>>).
+
+camel(<<>>, _Up, Acc) -> Acc;
+camel(<<$_, R/binary>>, _Up, Acc) -> camel(R, true, Acc);
+camel(<<C, R/binary>>, true, Acc) when C >= $a, C =< $z -> camel(R, false, <<Acc/binary, (C - 32)>>);
+camel(<<C, R/binary>>, _Up, Acc) -> camel(R, false, <<Acc/binary, C>>).
 
 map_parts(#{kind := map, key := K, value := V}) -> [K, V];
 map_parts(_) -> [].
@@ -269,7 +284,7 @@ field_model(#{name := N, number := Num} = F, MsgFull, Oneofs, Ctx) ->
                          end,
              packed => maps:get(is_packed, R, false),
              utf8 => maps:get(requires_utf8_validation, R, false),
-             oneof => Oneof, full => Full},
+             oneof => Oneof, full => Full, json => json_name(F)},
     Base1 = case Repeated of true -> Base#{presence := explicit}; false -> Base end,
     type_model(F, R, Base1, Ctx).
 
@@ -308,7 +323,8 @@ entry_field(#{name := N} = F, EntryFull, Ctx) ->
     R = maps:get(Full, maps:get(res, Ctx), maps:get(Full, find_res(Full, Ctx), #{})),
     Base = #{name => binary_to_atom(N), number => maps:get(number, F), repeated => false,
              required => false, presence => implicit, packed => false,
-             utf8 => maps:get(requires_utf8_validation, R, false), oneof => none, full => Full},
+             utf8 => maps:get(requires_utf8_validation, R, false), oneof => none, full => Full,
+             json => json_name(F)},
     type_model(F, R, Base, Ctx).
 
 find_res(Full, #{all_res := All}) ->
@@ -349,7 +365,7 @@ ext_model(#{name := N, extendee := <<$., Ext/binary>>} = X, Scope, Ctx) ->
              required => false, presence => explicit,
              packed => maps:get(is_packed, R, false),
              utf8 => maps:get(requires_utf8_validation, R, false), oneof => none, full => Full,
-             extendee => binary_to_atom(Ext)},
+             extendee => binary_to_atom(Ext), json => <<"[", Full/binary, "]">>},
     type_model(X, R, Base, Ctx).
 
 services(Ir, Pkg, _Mods, _Index) ->

@@ -147,6 +147,14 @@ defs() ->
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) -> {(X2 bsl 14) bor (X1 bsl 7) bor X0, R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 ">>},
+     {<<"$dtag">>, <<"
+'$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
+'$dtag'(B) ->
+    case '$dv'(B) of
+        {K, R} when byte_size(B) - byte_size(R) =< 5, K bsr 3 =< 536870911 -> {K, R};
+        _ -> erlang:error({protobuf_decode, invalid_field_number, #{}})
+    end.
+">>},
      {<<"$dv/3">>, <<"
 '$dv'(<<1:1, X:7, R/binary>>, S, Acc) when S < 63 -> '$dv'(R, S + 7, Acc bor (X bsl S));
 '$dv'(<<0:1, X:7, R/binary>>, S, Acc) when S < 70 -> {(Acc bor (X bsl S)) band 18446744073709551615, R};

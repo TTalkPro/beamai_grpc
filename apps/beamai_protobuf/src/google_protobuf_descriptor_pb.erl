@@ -20,9 +20,13 @@
          dependencies/0,
          services/0,
          service/1,
-         extensions/0]).
+         extensions/0,
+         to_json/2,
+         to_json/3,
+         from_json/2,
+         from_json/3]).
 
--export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3]).
+-export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3, '$json'/1]).
 
 -export_type(['google.protobuf.FileDescriptorSet'/0,
               'google.protobuf.FileDescriptorProto'/0,
@@ -1970,7 +1974,7 @@ d_1(<<10, R/binary>>, A, D, O, End) ->
     {V, _} = d_2(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorSet'), O, none),
     d_1(R1, A#{file => [V | maps:get(file, A, [])]}, D, O, End);
 d_1(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
         {Key, R} when Key =:= 10 -> d_1(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
         {Key, R} ->
@@ -2079,7 +2083,7 @@ d_2(<<122, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_2(R1, A#{option_dependency => [V | maps:get(option_dependency, A, [])]}, D, O, End);
 d_2(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_2(A, O), R};
         {Key, R}
             when Key =:= 10;
@@ -2198,7 +2202,7 @@ d_3(<<88, R/binary>> = Bin, A, D, O, End) ->
         O,
         End);
 d_3(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_3(A, O), R};
         {Key, R}
             when Key =:= 10;
@@ -2280,7 +2284,7 @@ d_4(<<26, R/binary>>, A, D, O, End) ->
         O,
         End);
 d_4(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_4(A, O), R};
         {Key, R} when Key =:= 8; Key =:= 16; Key =:= 26 ->
             d_4(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2302,7 +2306,7 @@ d_5(<<16, R/binary>>, A, D, O, End) ->
     V = '$i32'(V0),
     d_5(R1, A#{'end' => V}, D, O, End);
 d_5(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_5(A, O), R};
         {Key, R} when Key =:= 8; Key =:= 16 ->
             d_5(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2350,7 +2354,7 @@ d_6(<<186, 62, R/binary>>, A, D, O, End) ->
         O,
         End);
 d_6(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_6(A, O), R};
         {Key, R} when Key =:= 18; Key =:= 24; Key =:= 402; Key =:= 7994 ->
             d_6(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2397,7 +2401,7 @@ d_7(<<48, R/binary>>, A, D, O, End) ->
     V = V0 =/= 0,
     d_7(R1, A#{repeated => V}, D, O, End);
 d_7(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_7(A, O), R};
         {Key, R} when Key =:= 8; Key =:= 18; Key =:= 26; Key =:= 40; Key =:= 48 ->
             d_7(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2471,7 +2475,7 @@ d_8(<<136, 1, R/binary>>, A, D, O, End) ->
     V = V0 =/= 0,
     d_8(R1, A#{proto3_optional => V}, D, O, End);
 d_8(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_8(A, O), R};
         {Key, R}
             when Key =:= 10;
@@ -2510,7 +2514,7 @@ d_9(<<18, R/binary>>, A, D, O, End) ->
         O,
         End);
 d_9(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_9(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 18 ->
             d_9(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2560,7 +2564,7 @@ d_10(<<48, R/binary>> = Bin, A, D, O, End) ->
          O,
          End);
 d_10(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_10(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 18; Key =:= 26; Key =:= 34; Key =:= 42; Key =:= 48 ->
             d_10(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2596,7 +2600,7 @@ d_11(<<16, R/binary>>, A, D, O, End) ->
     V = '$i32'(V0),
     d_11(R1, A#{'end' => V}, D, O, End);
 d_11(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_11(A, O), R};
         {Key, R} when Key =:= 8; Key =:= 16 ->
             d_11(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2628,7 +2632,7 @@ d_12(<<26, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_12(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_12(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 16; Key =:= 26 ->
             d_12(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2660,7 +2664,7 @@ d_13(<<26, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_13(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_13(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 18; Key =:= 26 ->
             d_13(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2707,7 +2711,7 @@ d_14(<<48, R/binary>>, A, D, O, End) ->
     V = V0 =/= 0,
     d_14(R1, A#{server_streaming => V}, D, O, End);
 d_14(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_14(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 18; Key =:= 26; Key =:= 34; Key =:= 40; Key =:= 48 ->
             d_14(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -2813,7 +2817,7 @@ d_15(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_15(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_15(A, O), R};
         {Key, R}
             when Key =:= 10;
@@ -2897,7 +2901,7 @@ d_16(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_16(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_16(A, O), R};
         {Key, R}
             when Key =:= 8;
@@ -3034,7 +3038,7 @@ d_17(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_17(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_17(A, O), R};
         {Key, R}
             when Key =:= 8;
@@ -3102,7 +3106,7 @@ d_18(<<24, R/binary>> = Bin, A, D, O, End) ->
          O,
          End);
 d_18(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_18(A, O), R};
         {Key, R} when Key =:= 18; Key =:= 24 ->
             d_18(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3155,7 +3159,7 @@ d_19(<<42, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_19(R1, A#{removal_error => V}, D, O, End);
 d_19(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_19(A, O), R};
         {Key, R} when Key =:= 8; Key =:= 16; Key =:= 26; Key =:= 32; Key =:= 42 ->
             d_19(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3188,7 +3192,7 @@ d_20(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_20(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_20(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 7994 ->
             d_20(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3243,7 +3247,7 @@ d_21(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_21(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_21(A, O), R};
         {Key, R} when Key =:= 16; Key =:= 24; Key =:= 48; Key =:= 58; Key =:= 7994 ->
             d_21(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3305,7 +3309,7 @@ d_22(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_22(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_22(A, O), R};
         {Key, R} when Key =:= 8; Key =:= 18; Key =:= 24; Key =:= 34; Key =:= 7994 ->
             d_22(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3352,7 +3356,7 @@ d_23(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_23(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_23(A, O), R};
         {Key, R} when Key =:= 264; Key =:= 274; Key =:= 7994 ->
             d_23(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3410,7 +3414,7 @@ d_24(<<186, 62, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_24(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_24(A, O), R};
         {Key, R} when Key =:= 264; Key =:= 272; Key =:= 282; Key =:= 7994 ->
             d_24(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3458,7 +3462,7 @@ d_25(<<66, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_25(R1, A#{aggregate_value => V}, D, O, End);
 d_25(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_25(A, O), R};
         {Key, R}
             when Key =:= 18;
@@ -3491,7 +3495,7 @@ d_26(<<16, R/binary>>, A, D, O, End) ->
     V = V0 =/= 0,
     d_26(R1, A#{is_extension => V}, D, O, End);
 d_26(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_26(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 16 ->
             d_26(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3608,7 +3612,7 @@ d_27(<<72, R/binary>> = Bin, A, D, O, End) ->
          O,
          End);
 d_27(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_27(A, O), R};
         {Key, R}
             when Key =:= 8;
@@ -3638,7 +3642,7 @@ f_27(A0, _O) -> '$fin_ext'('$fin_unk'(A0)).
 d_28(<<>>, A, _D, O, none) -> {f_28(A, O), <<>>};
 d_28(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FeatureSet.VisibilityFeature');
 d_28(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_28(A, O), R};
         {Key, R} ->
             R1 = '$skip'(Key, R, D, 'google.protobuf.FeatureSet.VisibilityFeature'),
@@ -3651,7 +3655,7 @@ d_29(<<>>, A, _D, O, none) -> {f_29(A, O), <<>>};
 d_29(<<>>, _A, _D, _O, _End) ->
     '$egroup'('google.protobuf.FeatureSet.ProtoLimitsFeature');
 d_29(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_29(A, O), R};
         {Key, R} ->
             R1 = '$skip'(Key, R, D, 'google.protobuf.FeatureSet.ProtoLimitsFeature'),
@@ -3689,7 +3693,7 @@ d_30(<<40, R/binary>> = Bin, A, D, O, End) ->
          O,
          End);
 d_30(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_30(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 32; Key =:= 40 ->
             d_30(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3750,7 +3754,7 @@ d_31(<<42, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_31(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_31(A, O), R};
         {Key, R} when Key =:= 24; Key =:= 34; Key =:= 42 ->
             d_31(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -3768,7 +3772,7 @@ d_32(<<10, R/binary>>, A, D, O, End) ->
     {V, _} = d_33(B, #{}, '$depth'(D, 'google.protobuf.SourceCodeInfo'), O, none),
     d_32(R1, A#{location => [V | maps:get(location, A, [])]}, D, O, End);
 d_32(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_32(A, O), R};
         {Key, R} when Key =:= 10 -> d_32(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
         {Key, R} ->
@@ -3818,7 +3822,7 @@ d_33(<<50, R/binary>>, A, D, O, End) ->
          O,
          End);
 d_33(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_33(A, O), R};
         {Key, R}
             when Key =:= 8;
@@ -3857,7 +3861,7 @@ d_34(<<10, R/binary>>, A, D, O, End) ->
     {V, _} = d_35(B, #{}, '$depth'(D, 'google.protobuf.GeneratedCodeInfo'), O, none),
     d_34(R1, A#{annotation => [V | maps:get(annotation, A, [])]}, D, O, End);
 d_34(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_34(A, O), R};
         {Key, R} when Key =:= 10 -> d_34(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
         {Key, R} ->
@@ -3904,7 +3908,7 @@ d_35(<<40, R/binary>> = Bin, A, D, O, End) ->
          O,
          End);
 d_35(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_35(A, O), R};
         {Key, R} when Key =:= 8; Key =:= 10; Key =:= 18; Key =:= 24; Key =:= 32; Key =:= 40 ->
             d_35(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -6398,6 +6402,710 @@ service(Name) -> erlang:error({unknown_service, Name}).
 
 extensions() -> [].
 
+-spec to_json(map(), atom()) -> json:encode_value().
+
+to_json(Msg, Name) -> bpb_json:to_json(google_protobuf_descriptor_pb, Msg, Name, []).
+
+-spec to_json(map(), atom(), list() | map()) -> json:encode_value().
+
+to_json(Msg, Name, Opts) ->
+    bpb_json:to_json(google_protobuf_descriptor_pb, Msg, Name, Opts).
+
+-spec from_json(term(), atom()) -> map().
+
+from_json(Term, Name) ->
+    bpb_json:from_json(google_protobuf_descriptor_pb, Term, Name, []).
+
+-spec from_json(term(), atom(), list() | map()) -> map().
+
+from_json(Term, Name, Opts) ->
+    bpb_json:from_json(google_protobuf_descriptor_pb, Term, Name, Opts).
+
+-doc(false).
+
+-spec '$json'(atom()) -> map().
+
+'$json'('google.protobuf.FileDescriptorSet') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => file, json => <<"file">>, number => 1, label => repeated, presence => explicit,
+             oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.FileDescriptorProto'}}]};
+'$json'('google.protobuf.FileDescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => package, json => <<"package">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => dependency, json => <<"dependency">>, number => 3, label => repeated,
+             presence => explicit, oneof => none, type => string},
+           #{name => message_type, json => <<"messageType">>, number => 4, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.DescriptorProto'}},
+           #{name => enum_type, json => <<"enumType">>, number => 5, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.EnumDescriptorProto'}},
+           #{name => service, json => <<"service">>, number => 6, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.ServiceDescriptorProto'}},
+           #{name => extension, json => <<"extension">>, number => 7, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.FieldDescriptorProto'}},
+           #{name => options, json => <<"options">>, number => 8, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FileOptions'}},
+           #{name => source_code_info, json => <<"sourceCodeInfo">>, number => 9, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.SourceCodeInfo'}},
+           #{name => public_dependency, json => <<"publicDependency">>, number => 10,
+             label => repeated, presence => explicit, oneof => none, type => int32},
+           #{name => weak_dependency, json => <<"weakDependency">>, number => 11, label => repeated,
+             presence => explicit, oneof => none, type => int32},
+           #{name => syntax, json => <<"syntax">>, number => 12, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => edition, json => <<"edition">>, number => 14, label => single,
+             presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}},
+           #{name => option_dependency, json => <<"optionDependency">>, number => 15,
+             label => repeated, presence => explicit, oneof => none, type => string}]};
+'$json'('google.protobuf.DescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => field, json => <<"field">>, number => 2, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.FieldDescriptorProto'}},
+           #{name => nested_type, json => <<"nestedType">>, number => 3, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.DescriptorProto'}},
+           #{name => enum_type, json => <<"enumType">>, number => 4, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.EnumDescriptorProto'}},
+           #{name => extension_range, json => <<"extensionRange">>, number => 5, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.DescriptorProto.ExtensionRange'}},
+           #{name => extension, json => <<"extension">>, number => 6, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.FieldDescriptorProto'}},
+           #{name => options, json => <<"options">>, number => 7, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.MessageOptions'}},
+           #{name => oneof_decl, json => <<"oneofDecl">>, number => 8, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.OneofDescriptorProto'}},
+           #{name => reserved_range, json => <<"reservedRange">>, number => 9, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.DescriptorProto.ReservedRange'}},
+           #{name => reserved_name, json => <<"reservedName">>, number => 10, label => repeated,
+             presence => explicit, oneof => none, type => string},
+           #{name => visibility, json => <<"visibility">>, number => 11, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum, google_protobuf_descriptor_pb, 'google.protobuf.SymbolVisibility', true}}]};
+'$json'('google.protobuf.DescriptorProto.ExtensionRange') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => start, json => <<"start">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => int32},
+           #{name => 'end', json => <<"end">>, number => 2, label => single, presence => explicit,
+             oneof => none, type => int32},
+           #{name => options, json => <<"options">>, number => 3, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.ExtensionRangeOptions'}}]};
+'$json'('google.protobuf.DescriptorProto.ReservedRange') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => start, json => <<"start">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => int32},
+           #{name => 'end', json => <<"end">>, number => 2, label => single, presence => explicit,
+             oneof => none, type => int32}]};
+'$json'('google.protobuf.ExtensionRangeOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => declaration, json => <<"declaration">>, number => 2, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.ExtensionRangeOptions.Declaration'}},
+           #{name => verification, json => <<"verification">>, number => 3, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.ExtensionRangeOptions.VerificationState',
+                  true}},
+           #{name => features, json => <<"features">>, number => 50, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.ExtensionRangeOptions.Declaration') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => number, json => <<"number">>, number => 1, label => single,
+             presence => explicit, oneof => none, type => int32},
+           #{name => full_name, json => <<"fullName">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => type, json => <<"type">>, number => 3, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => reserved, json => <<"reserved">>, number => 5, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => repeated, json => <<"repeated">>, number => 6, label => single,
+             presence => explicit, oneof => none, type => bool}]};
+'$json'('google.protobuf.FieldDescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => extendee, json => <<"extendee">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => number, json => <<"number">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => int32},
+           #{name => label, json => <<"label">>, number => 4, label => single, presence => explicit,
+             oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldDescriptorProto.Label',
+                  true}},
+           #{name => type, json => <<"type">>, number => 5, label => single, presence => explicit,
+             oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldDescriptorProto.Type',
+                  true}},
+           #{name => type_name, json => <<"typeName">>, number => 6, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => default_value, json => <<"defaultValue">>, number => 7, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => options, json => <<"options">>, number => 8, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FieldOptions'}},
+           #{name => oneof_index, json => <<"oneofIndex">>, number => 9, label => single,
+             presence => explicit, oneof => none, type => int32},
+           #{name => json_name, json => <<"jsonName">>, number => 10, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => proto3_optional, json => <<"proto3Optional">>, number => 17, label => single,
+             presence => explicit, oneof => none, type => bool}]};
+'$json'('google.protobuf.OneofDescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => options, json => <<"options">>, number => 2, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.OneofOptions'}}]};
+'$json'('google.protobuf.EnumDescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => value, json => <<"value">>, number => 2, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.EnumValueDescriptorProto'}},
+           #{name => options, json => <<"options">>, number => 3, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.EnumOptions'}},
+           #{name => reserved_range, json => <<"reservedRange">>, number => 4, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.EnumDescriptorProto.EnumReservedRange'}},
+           #{name => reserved_name, json => <<"reservedName">>, number => 5, label => repeated,
+             presence => explicit, oneof => none, type => string},
+           #{name => visibility, json => <<"visibility">>, number => 6, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum, google_protobuf_descriptor_pb, 'google.protobuf.SymbolVisibility', true}}]};
+'$json'('google.protobuf.EnumDescriptorProto.EnumReservedRange') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => start, json => <<"start">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => int32},
+           #{name => 'end', json => <<"end">>, number => 2, label => single, presence => explicit,
+             oneof => none, type => int32}]};
+'$json'('google.protobuf.EnumValueDescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => number, json => <<"number">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => int32},
+           #{name => options, json => <<"options">>, number => 3, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.EnumValueOptions'}}]};
+'$json'('google.protobuf.ServiceDescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => method, json => <<"method">>, number => 2, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.MethodDescriptorProto'}},
+           #{name => options, json => <<"options">>, number => 3, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.ServiceOptions'}}]};
+'$json'('google.protobuf.MethodDescriptorProto') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => input_type, json => <<"inputType">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => output_type, json => <<"outputType">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => options, json => <<"options">>, number => 4, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.MethodOptions'}},
+           #{name => client_streaming, json => <<"clientStreaming">>, number => 5, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => server_streaming, json => <<"serverStreaming">>, number => 6, label => single,
+             presence => explicit, oneof => none, type => bool}]};
+'$json'('google.protobuf.FileOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => java_package, json => <<"javaPackage">>, number => 1, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => java_outer_classname, json => <<"javaOuterClassname">>, number => 8,
+             label => single, presence => explicit, oneof => none, type => string},
+           #{name => optimize_for, json => <<"optimizeFor">>, number => 9, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FileOptions.OptimizeMode',
+                  true}},
+           #{name => java_multiple_files, json => <<"javaMultipleFiles">>, number => 10,
+             label => single, presence => explicit, oneof => none, type => bool},
+           #{name => go_package, json => <<"goPackage">>, number => 11, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => cc_generic_services, json => <<"ccGenericServices">>, number => 16,
+             label => single, presence => explicit, oneof => none, type => bool},
+           #{name => java_generic_services, json => <<"javaGenericServices">>, number => 17,
+             label => single, presence => explicit, oneof => none, type => bool},
+           #{name => py_generic_services, json => <<"pyGenericServices">>, number => 18,
+             label => single, presence => explicit, oneof => none, type => bool},
+           #{name => java_generate_equals_and_hash, json => <<"javaGenerateEqualsAndHash">>,
+             number => 20, label => single, presence => explicit, oneof => none, type => bool},
+           #{name => deprecated, json => <<"deprecated">>, number => 23, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => java_string_check_utf8, json => <<"javaStringCheckUtf8">>, number => 27,
+             label => single, presence => explicit, oneof => none, type => bool},
+           #{name => cc_enable_arenas, json => <<"ccEnableArenas">>, number => 31, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => objc_class_prefix, json => <<"objcClassPrefix">>, number => 36,
+             label => single, presence => explicit, oneof => none, type => string},
+           #{name => csharp_namespace, json => <<"csharpNamespace">>, number => 37, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => swift_prefix, json => <<"swiftPrefix">>, number => 39, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => php_class_prefix, json => <<"phpClassPrefix">>, number => 40, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => php_namespace, json => <<"phpNamespace">>, number => 41, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => php_metadata_namespace, json => <<"phpMetadataNamespace">>, number => 44,
+             label => single, presence => explicit, oneof => none, type => string},
+           #{name => ruby_package, json => <<"rubyPackage">>, number => 45, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => features, json => <<"features">>, number => 50, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.MessageOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => message_set_wire_format, json => <<"messageSetWireFormat">>, number => 1,
+             label => single, presence => explicit, oneof => none, type => bool},
+           #{name => no_standard_descriptor_accessor, json => <<"noStandardDescriptorAccessor">>,
+             number => 2, label => single, presence => explicit, oneof => none, type => bool},
+           #{name => deprecated, json => <<"deprecated">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => map_entry, json => <<"mapEntry">>, number => 7, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => deprecated_legacy_json_field_conflicts,
+             json => <<"deprecatedLegacyJsonFieldConflicts">>, number => 11, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => features, json => <<"features">>, number => 12, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.FieldOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => ctype, json => <<"ctype">>, number => 1, label => single, presence => explicit,
+             oneof => none,
+             type =>
+                 {enum, google_protobuf_descriptor_pb, 'google.protobuf.FieldOptions.CType', true}},
+           #{name => packed, json => <<"packed">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => deprecated, json => <<"deprecated">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => lazy, json => <<"lazy">>, number => 5, label => single, presence => explicit,
+             oneof => none, type => bool},
+           #{name => jstype, json => <<"jstype">>, number => 6, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldOptions.JSType',
+                  true}},
+           #{name => weak, json => <<"weak">>, number => 10, label => single, presence => explicit,
+             oneof => none, type => bool},
+           #{name => unverified_lazy, json => <<"unverifiedLazy">>, number => 15, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => debug_redact, json => <<"debugRedact">>, number => 16, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => retention, json => <<"retention">>, number => 17, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldOptions.OptionRetention',
+                  true}},
+           #{name => targets, json => <<"targets">>, number => 19, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldOptions.OptionTargetType',
+                  true}},
+           #{name => edition_defaults, json => <<"editionDefaults">>, number => 20,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldOptions.EditionDefault'}},
+           #{name => features, json => <<"features">>, number => 21, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => feature_support, json => <<"featureSupport">>, number => 22, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldOptions.FeatureSupport'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.FieldOptions.EditionDefault') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => value, json => <<"value">>, number => 2, label => single, presence => explicit,
+             oneof => none, type => string},
+           #{name => edition, json => <<"edition">>, number => 3, label => single,
+             presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}}]};
+'$json'('google.protobuf.FieldOptions.FeatureSupport') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => edition_introduced, json => <<"editionIntroduced">>, number => 1,
+             label => single, presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}},
+           #{name => edition_deprecated, json => <<"editionDeprecated">>, number => 2,
+             label => single, presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}},
+           #{name => deprecation_warning, json => <<"deprecationWarning">>, number => 3,
+             label => single, presence => explicit, oneof => none, type => string},
+           #{name => edition_removed, json => <<"editionRemoved">>, number => 4, label => single,
+             presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}},
+           #{name => removal_error, json => <<"removalError">>, number => 5, label => single,
+             presence => explicit, oneof => none, type => string}]};
+'$json'('google.protobuf.OneofOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => features, json => <<"features">>, number => 1, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.EnumOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => allow_alias, json => <<"allowAlias">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => deprecated, json => <<"deprecated">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => deprecated_legacy_json_field_conflicts,
+             json => <<"deprecatedLegacyJsonFieldConflicts">>, number => 6, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => features, json => <<"features">>, number => 7, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.EnumValueOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => deprecated, json => <<"deprecated">>, number => 1, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => features, json => <<"features">>, number => 2, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => debug_redact, json => <<"debugRedact">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => feature_support, json => <<"featureSupport">>, number => 4, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FieldOptions.FeatureSupport'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.ServiceOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => deprecated, json => <<"deprecated">>, number => 33, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => features, json => <<"features">>, number => 34, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.MethodOptions') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => deprecated, json => <<"deprecated">>, number => 33, label => single,
+             presence => explicit, oneof => none, type => bool},
+           #{name => idempotency_level, json => <<"idempotencyLevel">>, number => 34,
+             label => single, presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.MethodOptions.IdempotencyLevel',
+                  true}},
+           #{name => features, json => <<"features">>, number => 35, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
+             label => repeated, presence => explicit, oneof => none,
+             type =>
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+'$json'('google.protobuf.UninterpretedOption') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 2, label => repeated, presence => explicit,
+             oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.UninterpretedOption.NamePart'}},
+           #{name => identifier_value, json => <<"identifierValue">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => positive_int_value, json => <<"positiveIntValue">>, number => 4,
+             label => single, presence => explicit, oneof => none, type => uint64},
+           #{name => negative_int_value, json => <<"negativeIntValue">>, number => 5,
+             label => single, presence => explicit, oneof => none, type => int64},
+           #{name => double_value, json => <<"doubleValue">>, number => 6, label => single,
+             presence => explicit, oneof => none, type => double},
+           #{name => string_value, json => <<"stringValue">>, number => 7, label => single,
+             presence => explicit, oneof => none, type => bytes},
+           #{name => aggregate_value, json => <<"aggregateValue">>, number => 8, label => single,
+             presence => explicit, oneof => none, type => string}]};
+'$json'('google.protobuf.UninterpretedOption.NamePart') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name_part, json => <<"namePart">>, number => 1, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => is_extension, json => <<"isExtension">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => bool}]};
+'$json'('google.protobuf.FeatureSet') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => field_presence, json => <<"fieldPresence">>, number => 1, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.FieldPresence',
+                  true}},
+           #{name => enum_type, json => <<"enumType">>, number => 2, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.EnumType',
+                  true}},
+           #{name => repeated_field_encoding, json => <<"repeatedFieldEncoding">>, number => 3,
+             label => single, presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.RepeatedFieldEncoding',
+                  true}},
+           #{name => utf8_validation, json => <<"utf8Validation">>, number => 4, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.Utf8Validation',
+                  true}},
+           #{name => message_encoding, json => <<"messageEncoding">>, number => 5, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.MessageEncoding',
+                  true}},
+           #{name => json_format, json => <<"jsonFormat">>, number => 6, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.JsonFormat',
+                  true}},
+           #{name => enforce_naming_style, json => <<"enforceNamingStyle">>, number => 7,
+             label => single, presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.EnforceNamingStyle',
+                  true}},
+           #{name => default_symbol_visibility, json => <<"defaultSymbolVisibility">>, number => 8,
+             label => single, presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.VisibilityFeature.DefaultSymbolVisibility',
+                  true}},
+           #{name => enforce_proto_limits, json => <<"enforceProtoLimits">>, number => 9,
+             label => single, presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSet.ProtoLimitsFeature.EnforceProtoLimits',
+                  true}}]};
+'$json'('google.protobuf.FeatureSet.VisibilityFeature') ->
+    #{oneof => tagged, fields => []};
+'$json'('google.protobuf.FeatureSet.ProtoLimitsFeature') ->
+    #{oneof => tagged, fields => []};
+'$json'('google.protobuf.FeatureSetDefaults') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => defaults, json => <<"defaults">>, number => 1, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault'}},
+           #{name => minimum_edition, json => <<"minimumEdition">>, number => 4, label => single,
+             presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}},
+           #{name => maximum_edition, json => <<"maximumEdition">>, number => 5, label => single,
+             presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}}]};
+'$json'('google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => edition, json => <<"edition">>, number => 3, label => single,
+             presence => explicit, oneof => none,
+             type => {enum, google_protobuf_descriptor_pb, 'google.protobuf.Edition', true}},
+           #{name => overridable_features, json => <<"overridableFeatures">>, number => 4,
+             label => single, presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
+           #{name => fixed_features, json => <<"fixedFeatures">>, number => 5, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}}]};
+'$json'('google.protobuf.SourceCodeInfo') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => location, json => <<"location">>, number => 1, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.SourceCodeInfo.Location'}}]};
+'$json'('google.protobuf.SourceCodeInfo.Location') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => path, json => <<"path">>, number => 1, label => repeated, presence => explicit,
+             oneof => none, type => int32},
+           #{name => span, json => <<"span">>, number => 2, label => repeated, presence => explicit,
+             oneof => none, type => int32},
+           #{name => leading_comments, json => <<"leadingComments">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => trailing_comments, json => <<"trailingComments">>, number => 4,
+             label => single, presence => explicit, oneof => none, type => string},
+           #{name => leading_detached_comments, json => <<"leadingDetachedComments">>, number => 6,
+             label => repeated, presence => explicit, oneof => none, type => string}]};
+'$json'('google.protobuf.GeneratedCodeInfo') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => annotation, json => <<"annotation">>, number => 1, label => repeated,
+             presence => explicit, oneof => none,
+             type =>
+                 {message,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.GeneratedCodeInfo.Annotation'}}]};
+'$json'('google.protobuf.GeneratedCodeInfo.Annotation') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => path, json => <<"path">>, number => 1, label => repeated, presence => explicit,
+             oneof => none, type => int32},
+           #{name => source_file, json => <<"sourceFile">>, number => 2, label => single,
+             presence => explicit, oneof => none, type => string},
+           #{name => 'begin', json => <<"begin">>, number => 3, label => single,
+             presence => explicit, oneof => none, type => int32},
+           #{name => 'end', json => <<"end">>, number => 4, label => single, presence => explicit,
+             oneof => none, type => int32},
+           #{name => semantic, json => <<"semantic">>, number => 5, label => single,
+             presence => explicit, oneof => none,
+             type =>
+                 {enum,
+                  google_protobuf_descriptor_pb,
+                  'google.protobuf.GeneratedCodeInfo.Annotation.Semantic',
+                  true}}]};
+'$json'(Name) ->
+    erlang:error({protobuf_json,
+                  unknown_message,
+                  #{message => Name, module => google_protobuf_descriptor_pb}}).
+
 '$v'(N) when N < 128 -> <<N>>;
 '$v'(N) when N < 16384 -> <<1:1, N:7, (N bsr 7)>>;
 '$v'(N) when N < 2097152 -> <<1:1, N:7, 1:1, (N bsr 7):7, (N bsr 14)>>;
@@ -6439,6 +7147,13 @@ extensions() -> [].
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
     {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
 '$dv'(B) -> '$dv'(B, 0, 0).
+
+'$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
+'$dtag'(B) ->
+    case '$dv'(B) of
+        {K, R} when byte_size(B) - byte_size(R) =< 5, K bsr 3 =< 536870911 -> {K, R};
+        _ -> erlang:error({protobuf_decode, invalid_field_number, #{}})
+    end.
 
 '$dv'(<<1:1, X:7, R/binary>>, S, Acc) when S < 63 -> '$dv'(R, S + 7, Acc bor (X bsl S));
 '$dv'(<<0:1, X:7, R/binary>>, S, Acc) when S < 70 ->

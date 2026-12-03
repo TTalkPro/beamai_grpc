@@ -1,0 +1,6 @@
+# beamai_protobuf 的 conformance 已知失败（binary + JSON 套件，runner 36.2，带 --enforce_recommended）。
+# 每条都要在上面的注释里写理由（行尾 # 后是 runner 要比对的失败信息）；text format 套件不在范围内，被测程序回 skipped。
+#
+# 扩展按设计惰性解码（designs/protobuf-runtime.md §4）：解码时只收原始字节，string 扩展的
+# UTF-8 校验推迟到 bpb_ext:get/2。只是 Recommended 级别。
+Recommended.Editions.ProtobufInput.RejectInvalidUtf8.String.Extension # Should have failed to parse, but didn't.

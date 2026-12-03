@@ -64,7 +64,7 @@ message(#{id := Id, name := Name, fields := Fs} = Msg, M) ->
     [fmt("d_~b(<<>>, A, _D, O, none) -> {f_~b(A, O), <<>>};\n", [Id, Id]),
      fmt("d_~b(<<>>, _A, _D, _O, _End) -> '$egroup'(~ts);\n", [Id, q(Name)]),
      [head_clause(Id, K, Rest) || {K, Rest} <- Clauses],
-     fmt("d_~b(Bin, A, D, O, End) ->\n    case '$dv'(Bin) of\n", [Id]),
+     fmt("d_~b(Bin, A, D, O, End) ->\n    case '$dtag'(Bin) of\n", [Id]),
      "        {End, R} -> ", fmt("{f_~b(A, O), R};\n", [Id]),
      case Keys of
          [] -> [];
@@ -263,7 +263,7 @@ entry_fun(#{number := N, key := K, value := V}, #{id := Id, name := Name} = Msg,
     [fmt("~ts(B, D, O) -> ~ts(B, ~ts, ~ts, D, O).\n", [F, F, entry_zero(K, M), VDefault]),
      Fin,
      fmt("~ts(<<>>, MK, MV, _D, _O) -> {MK, MV};\n", [F]),
-     fmt("~ts(Bin, MK, MV, D, O) ->\n    case '$dv'(Bin) of\n", [F]),
+     fmt("~ts(Bin, MK, MV, D, O) ->\n    case '$dtag'(Bin) of\n", [F]),
      "        ", key(1, wire_type(K)), " -> ", KS, fmt("~ts(R1, ~ts, MV, D, O);\n", [F, KV]),
      "        ", key(2, case V of #{kind := group} -> 3; _ -> wire_type(V) end), " -> ", VS,
      fmt("~ts(R1, MK, ~ts, D, O);\n", [F, VV]),

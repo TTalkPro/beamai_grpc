@@ -4,6 +4,7 @@
 """.
 
 -export([encode/2, encode/3, decode/2, decode/3, merge/3, verify/2, module_for/1]).
+-export([to_json/2, to_json/3, from_json/2, from_json/3]).
 
 -doc "编码；返回 `{ok, iodata()}` 或 `{error, Reason}`。".
 -spec encode(map(), atom()) -> {ok, iodata()} | {error, term()}.
@@ -41,6 +42,32 @@ merge(A, B, Name) ->
 -spec verify(term(), atom()) -> ok | {error, term()}.
 verify(Msg, Name) ->
     with_module(Name, fun(Mod) -> Mod:verify_msg(Msg, Name) end).
+
+-doc "消息 → JSON 文本（选项见 `bpb_json`）。".
+-spec to_json(map(), atom()) -> {ok, binary()} | {error, term()}.
+to_json(Msg, Name) -> to_json(Msg, Name, []).
+
+-doc "同 `to_json/2`，带选项。".
+-spec to_json(map(), atom(), list() | map()) -> {ok, binary()} | {error, term()}.
+to_json(Msg, Name, Opts) ->
+    with_module(Name, fun(Mod) ->
+                              try {ok, iolist_to_binary(bpb_json:encode(Mod:to_json(Msg, Name, Opts)))}
+                              catch error:{protobuf_json, R, C} -> {error, {R, C}}
+                              end
+                      end).
+
+-doc "JSON 文本 → 消息。".
+-spec from_json(iodata(), atom()) -> {ok, map()} | {error, term()}.
+from_json(Json, Name) -> from_json(Json, Name, []).
+
+-doc "同 `from_json/2`，带选项（`ignore_unknown`）。".
+-spec from_json(iodata(), atom(), list() | map()) -> {ok, map()} | {error, term()}.
+from_json(Json, Name, Opts) ->
+    with_module(Name, fun(Mod) ->
+                              try {ok, Mod:from_json(bpb_json:decode(Json), Name, Opts)}
+                              catch error:{protobuf_json, R, C} -> {error, {R, C}}
+                              end
+                      end).
 
 -doc "消息全名 → 生成模块。".
 -spec module_for(atom()) -> {ok, module()} | error.

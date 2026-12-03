@@ -47,7 +47,11 @@
 - 枚举输出为名字；open 枚举的未知值输出为数字。
 - 选项：`emit_defaults`（输出隐式存在性字段的零值）、`use_proto_names`、`enum_as_int`、`ignore_unknown`（解析时忽略未知字段）。
 - WKT 特殊格式：Timestamp 用 RFC 3339（`Z`，纳秒精度为 0/3/6/9 位）；Duration 写成 `"1.5s"`；Struct、Value、ListValue 映射为原生 JSON；Wrappers 输出为裸值；FieldMask 写成逗号分隔的驼峰路径；Empty 写成 `{}`；Any 写成 `{"@type": ..., ...}`，WKT 时值放在 `"value"` 里。
-- 底层用 stdlib `json`。为了区分 null 与缺失，解码用 `json:decode/3` 的自定义回调，null 取 `null` 原子。
+- 底层用 stdlib `json`。为了区分 null 与缺失，解码用 `json:decode/3` 的自定义回调，null 取 `null` 原子；对象键重复报错。
+- 字段值为 `null` 等于没设置；例外是 `google.protobuf.Value`（null 值）和 `NullValue` 枚举。
+- 扩展的键写成 `"[pkg.ext]"`，按注册表里的扩展定义编解码。
+- Any：JSON 形式不是普通对象的 WKT（Timestamp、Duration、FieldMask、Struct、Value、ListValue、Wrappers、Any）放在 `"value"` 里；Empty 与普通消息一样字段内联（与 C++ 一致）。
+- 实现形态：生成模块只导出 `to_json` / `from_json` 和字段元数据 `'$json'/1`，规则都在 `bpb_json`；`from_json` 经二进制往返一次，结果与 `decode_msg` 同形。错误抛 `{protobuf_json, Reason, Context}`。
 
 ## 6. 限制与错误
 

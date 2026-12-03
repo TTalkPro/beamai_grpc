@@ -20,9 +20,13 @@
          dependencies/0,
          services/0,
          service/1,
-         extensions/0]).
+         extensions/0,
+         to_json/2,
+         to_json/3,
+         from_json/2,
+         from_json/3]).
 
--export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3]).
+-export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3, '$json'/1]).
 
 -export_type(['google.protobuf.Type'/0,
               'google.protobuf.Field'/0,
@@ -399,7 +403,7 @@ d_1(<<58, R/binary>>, A, D, O, End) ->
     V = '$utf8'(V0, 'google.protobuf.Type', edition),
     d_1(R1, A#{edition => V}, D, O, End);
 d_1(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
         {Key, R}
             when Key =:= 10;
@@ -474,7 +478,7 @@ d_2(<<90, R/binary>>, A, D, O, End) ->
     V = '$utf8'(V0, 'google.protobuf.Field', default_value),
     d_2(R1, A#{default_value => V}, D, O, End);
 d_2(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_2(A, O), R};
         {Key, R}
             when Key =:= 8;
@@ -546,7 +550,7 @@ d_3(<<50, R/binary>>, A, D, O, End) ->
     V = '$utf8'(V0, 'google.protobuf.Enum', edition),
     d_3(R1, A#{edition => V}, D, O, End);
 d_3(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_3(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 18; Key =:= 26; Key =:= 34; Key =:= 40; Key =:= 50 ->
             d_3(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -582,7 +586,7 @@ d_4(<<26, R/binary>>, A, D, O, End) ->
     {V, _} = d_5(B, #{}, '$depth'(D, 'google.protobuf.EnumValue'), O, none),
     d_4(R1, A#{options => [V | maps:get(options, A, [])]}, D, O, End);
 d_4(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_4(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 16; Key =:= 26 ->
             d_4(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -622,7 +626,7 @@ d_5(<<18, R/binary>>, A, D, O, End) ->
         O,
         End);
 d_5(Bin, A, D, O, End) ->
-    case '$dv'(Bin) of
+    case '$dtag'(Bin) of
         {End, R} -> {f_5(A, O), R};
         {Key, R} when Key =:= 10; Key =:= 18 ->
             d_5(<<('$v'(Key))/binary, R/binary>>, A, D, O, End);
@@ -1086,6 +1090,115 @@ service(Name) -> erlang:error({unknown_service, Name}).
 
 extensions() -> [].
 
+-spec to_json(map(), atom()) -> json:encode_value().
+
+to_json(Msg, Name) -> bpb_json:to_json(google_protobuf_type_pb, Msg, Name, []).
+
+-spec to_json(map(), atom(), list() | map()) -> json:encode_value().
+
+to_json(Msg, Name, Opts) -> bpb_json:to_json(google_protobuf_type_pb, Msg, Name, Opts).
+
+-spec from_json(term(), atom()) -> map().
+
+from_json(Term, Name) -> bpb_json:from_json(google_protobuf_type_pb, Term, Name, []).
+
+-spec from_json(term(), atom(), list() | map()) -> map().
+
+from_json(Term, Name, Opts) ->
+    bpb_json:from_json(google_protobuf_type_pb, Term, Name, Opts).
+
+-doc(false).
+
+-spec '$json'(atom()) -> map().
+
+'$json'('google.protobuf.Type') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => implicit,
+             oneof => none, type => string},
+           #{name => fields, json => <<"fields">>, number => 2, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_type_pb, 'google.protobuf.Field'}},
+           #{name => oneofs, json => <<"oneofs">>, number => 3, label => repeated,
+             presence => explicit, oneof => none, type => string},
+           #{name => options, json => <<"options">>, number => 4, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_type_pb, 'google.protobuf.Option'}},
+           #{name => source_context, json => <<"sourceContext">>, number => 5, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_source_context_pb, 'google.protobuf.SourceContext'}},
+           #{name => syntax, json => <<"syntax">>, number => 6, label => single,
+             presence => implicit, oneof => none,
+             type => {enum, google_protobuf_type_pb, 'google.protobuf.Syntax', false}},
+           #{name => edition, json => <<"edition">>, number => 7, label => single,
+             presence => implicit, oneof => none, type => string}]};
+'$json'('google.protobuf.Field') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => kind, json => <<"kind">>, number => 1, label => single, presence => implicit,
+             oneof => none,
+             type => {enum, google_protobuf_type_pb, 'google.protobuf.Field.Kind', false}},
+           #{name => cardinality, json => <<"cardinality">>, number => 2, label => single,
+             presence => implicit, oneof => none,
+             type => {enum, google_protobuf_type_pb, 'google.protobuf.Field.Cardinality', false}},
+           #{name => number, json => <<"number">>, number => 3, label => single,
+             presence => implicit, oneof => none, type => int32},
+           #{name => name, json => <<"name">>, number => 4, label => single, presence => implicit,
+             oneof => none, type => string},
+           #{name => type_url, json => <<"typeUrl">>, number => 6, label => single,
+             presence => implicit, oneof => none, type => string},
+           #{name => oneof_index, json => <<"oneofIndex">>, number => 7, label => single,
+             presence => implicit, oneof => none, type => int32},
+           #{name => packed, json => <<"packed">>, number => 8, label => single,
+             presence => implicit, oneof => none, type => bool},
+           #{name => options, json => <<"options">>, number => 9, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_type_pb, 'google.protobuf.Option'}},
+           #{name => json_name, json => <<"jsonName">>, number => 10, label => single,
+             presence => implicit, oneof => none, type => string},
+           #{name => default_value, json => <<"defaultValue">>, number => 11, label => single,
+             presence => implicit, oneof => none, type => string}]};
+'$json'('google.protobuf.Enum') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => implicit,
+             oneof => none, type => string},
+           #{name => enumvalue, json => <<"enumvalue">>, number => 2, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_type_pb, 'google.protobuf.EnumValue'}},
+           #{name => options, json => <<"options">>, number => 3, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_type_pb, 'google.protobuf.Option'}},
+           #{name => source_context, json => <<"sourceContext">>, number => 4, label => single,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_source_context_pb, 'google.protobuf.SourceContext'}},
+           #{name => syntax, json => <<"syntax">>, number => 5, label => single,
+             presence => implicit, oneof => none,
+             type => {enum, google_protobuf_type_pb, 'google.protobuf.Syntax', false}},
+           #{name => edition, json => <<"edition">>, number => 6, label => single,
+             presence => implicit, oneof => none, type => string}]};
+'$json'('google.protobuf.EnumValue') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => implicit,
+             oneof => none, type => string},
+           #{name => number, json => <<"number">>, number => 2, label => single,
+             presence => implicit, oneof => none, type => int32},
+           #{name => options, json => <<"options">>, number => 3, label => repeated,
+             presence => explicit, oneof => none,
+             type => {message, google_protobuf_type_pb, 'google.protobuf.Option'}}]};
+'$json'('google.protobuf.Option') ->
+    #{oneof => tagged,
+      fields =>
+          [#{name => name, json => <<"name">>, number => 1, label => single, presence => implicit,
+             oneof => none, type => string},
+           #{name => value, json => <<"value">>, number => 2, label => single, presence => explicit,
+             oneof => none, type => {message, google_protobuf_any_pb, 'google.protobuf.Any'}}]};
+'$json'(Name) ->
+    erlang:error({protobuf_json,
+                  unknown_message,
+                  #{message => Name, module => google_protobuf_type_pb}}).
+
 '$v'(N) when N < 128 -> <<N>>;
 '$v'(N) when N < 16384 -> <<1:1, N:7, (N bsr 7)>>;
 '$v'(N) when N < 2097152 -> <<1:1, N:7, 1:1, (N bsr 7):7, (N bsr 14)>>;
@@ -1114,6 +1227,13 @@ extensions() -> [].
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
     {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
 '$dv'(B) -> '$dv'(B, 0, 0).
+
+'$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
+'$dtag'(B) ->
+    case '$dv'(B) of
+        {K, R} when byte_size(B) - byte_size(R) =< 5, K bsr 3 =< 536870911 -> {K, R};
+        _ -> erlang:error({protobuf_decode, invalid_field_number, #{}})
+    end.
 
 '$dv'(<<1:1, X:7, R/binary>>, S, Acc) when S < 63 -> '$dv'(R, S + 7, Acc bor (X bsl S));
 '$dv'(<<0:1, X:7, R/binary>>, S, Acc) when S < 70 ->
