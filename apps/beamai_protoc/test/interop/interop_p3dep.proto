@@ -1,0 +1,12 @@
+// gpb 对拍用：被 interop_p3.proto 引用（跨模块调用）。
+syntax = "proto3";
+package interop.dep;
+
+enum Level { LEVEL_UNSPECIFIED = 0; LOW = 1; HIGH = 2; }
+
+message Point {
+  int32 x = 1;
+  int32 y = 2;
+  Level level = 3;
+  repeated Point near = 4;
+}

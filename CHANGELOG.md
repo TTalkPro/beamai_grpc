@@ -11,4 +11,6 @@
 - Edition 2026 改为缺省支持（protoc 36.2 已正式支持）；UNSTABLE 仍走 `experimental_editions`，并按 protoc 换用定长整数类型表（`int32` → sfixed32、`varint32` 等新名字）。
 - AST 补上 protoc 报错用到的位置：`type_pos`、`number_pos`、选项的 `name_pos` / `value_pos`、范围的 `range_pos`、`extendee_pos`、rpc 类型位置；rpc 节点加 `body`。
 - 诊断输出改成与 protoc 完全相同：错误不带 `error:` 前缀，按产生顺序输出。
+- beamai_protoc 代码生成（M4）：maps 表示的编码 / 解码 / 合并 / 校验 / 内省（`bpc_gen_*`），对外 API `beamai_protoc:compile_file/2` 等；descriptor 与 WKT 自举进 beamai_protobuf（`scripts/bootstrap.sh [--check]`）；与 gpb 随机对拍一致；基准见 `designs/bench-protobuf.md`。
+- beamai_protobuf 运行时：`bpb_registry`（惰性扫描 + 显式注册）、`bpb_ext`（扩展惰性解码）、`bpb_descriptor`、门面 `beamai_protobuf`。
 - `beamai_protobuf/priv/proto`：内置 protoc 36.2 发行包的 .proto（BSD-3）与 googleapis `google/rpc`（Apache-2.0），附各自许可证。

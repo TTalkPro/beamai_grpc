@@ -33,8 +33,8 @@
 
 ## 4. 扩展
 
-- 生成模块导出 `extensions() -> [#{extendee := 'pkg.Msg', number := N, name := 'pkg.ext', type := ..., label := ...}]`。
-- `'$extensions'` 在解码时先按字段号收集原始字节；用户调用 `bpb_ext:get(Msg, ExtName)` 时，再按注册表定义惰性解码。`bpb_ext:set/3` 写入已解码的值。编码时两种形式都接受。
+- 生成模块导出 `extensions() -> [#{extendee := 'pkg.Msg', number := N, name := 'pkg.ext', module := Mod, repeated := boolean()}]`；值的编解码由定义扩展的模块的 `'$encode_ext'/3`、`'$decode_ext'/4` 完成（每个扩展生成一个只含该字段的合成消息）。
+- `'$extensions'` 是 `#{N => {raw, Bin} | Value}`：解码时先按字段号收集原始字节；用户调用 `bpb_ext:get(Msg, ExtName)` 时，再按注册表定义惰性解码。`bpb_ext:set/3` 写入已解码的值。编码时两种形式都接受。
 - 这样不需要在解码时就知道全部扩展，与 Java / C++ 的 ExtensionRegistry 语义相近。
 
 ## 5. JSON 映射

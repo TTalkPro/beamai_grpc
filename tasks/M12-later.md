@@ -6,4 +6,5 @@
 - ☐ binary logging、channelz、ORCA。
 - ☐ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）。
 - ☐ text format 完整实现。
+- ☐ 生成代码解码提速（目前是 gpb 的 0.5～0.7 倍，见 designs/bench-protobuf.md）：字段放进函数参数、最后一次构造 map；值的 varint 内联进函数头。
 - ☐ 发布到 hex（beamai_protobuf、beamai_protoc、rebar3_beamai_grpc、beamai_grpc*）。

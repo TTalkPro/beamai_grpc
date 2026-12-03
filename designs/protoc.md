@@ -320,21 +320,23 @@ ServiceDef :: #{name := <<"helloworld.Greeter">>,
 
 ### 8.4 编码 / 解码代码的形态
 
-- **编码**：每个消息一个 `e_msg_<id>/2` 函数，按字段号升序输出 iolist。
+- **编码**：每个消息一个 `e_<id>/2` 函数，按字段号升序输出 iolist（oneof 成员在各自字段号的位置，扩展在扩展范围的位置，与 C++ 相同）。
   - 显式存在性的字段：map 里有键才写。
   - 隐式存在性的字段：值不等于零值才写；浮点 `-0.0` 要写。
   - packed 字段：先编成二进制，再加长度前缀。
   - DELIMITED 字段：START_GROUP + 内容 + END_GROUP。
   - 未知字段原样附在末尾。
-- **解码**：每个消息一个二进制匹配循环 `d_msg_<id>(Bin, Acc)`。
-  - 字段号和 wire type 都编译成 `case` 子句。
+- **解码**：每个消息一个二进制匹配循环 `d_<id>(Bin, Acc, Depth, Opts, End)`，返回 `{Msg, Rest}`；`End` 为 `none`（长度前缀）或 END_GROUP 的 tag（group / DELIMITED）。
+  - 字段号和 wire type 合成的 tag 按规范编码写进函数头匹配；过长的非规范 tag 规范化后重新进入。
   - 同一个字段既接受 packed，也接受 expanded（规范要求）。
   - 已知字段号但 wire type 对不上（例如 DELIMITED 字段收到长度前缀）时，按未知字段处理，与 C++ / upb 一致，以 conformance 结果为准。
   - closed 枚举遇到未知值时，把整个字段原样放进 `'$unknown'`（gpb 没做）。
   - `requires_utf8_validation` 为真时做 UTF-8 校验，失败抛 `{invalid_utf8, Field}`。
   - 嵌套深度上限缺省 100。
   - 重复出现的 singular message 字段做合并；重复出现的 singular 标量取最后一个。
-- 热路径不调用运行时函数（varint 读写直接内联成二进制匹配）。冷路径（JSON、扩展、`Any`）调用 beamai_protobuf。
+- 热路径不调用运行时模块：varint、zigzag、packed 循环等帮助函数（`bpc_gen_helpers`）按用到的名字附带进每个生成模块。冷路径（JSON、扩展、`Any`）调用 beamai_protobuf。
+- 合并 `m_<id>`、校验 `v_<id>`、收尾 `f_<id>`（repeated 反转、隐式存在性补零值、map 补空 map、required 检查）；对外之外还导出 `/3`、`/5`、`/3`、`/3`（以及有扩展时的 `/3`、`/4`）供跨模块调用。
+- 基准见 [bench-protobuf.md](bench-protobuf.md)。
 
 ### 8.5 自举
 

@@ -6,7 +6,7 @@
 - `Level = no_options`：两边都去掉 `options` 键再比；
 - `Level = full`：完整比较。
 
-两边都会去掉空的 `'$unknowns'`（gpb 解码出来每个消息都带一个）。
+两边都会去掉空的 `'$unknowns'`，非空的按字段号排序。
 返回 `ok`、`{protoc_rejected, Output}`、`{ours_rejected, Diags}` 或 `{diff, [Diff]}`，
 Diff 为 `{Path, Ours, Protoc}`。
 """.
@@ -36,9 +36,12 @@ compare(RelName, Level) ->
     end.
 
 normalize(M, Level) when is_map(M) ->
+    %% 解码器按字段号收扩展范围内的字段，跨字段号的先后不保留；先后由
+    %% descriptor_bytes_vs_protoc 的逐字节比较把关，这里按字段号（稳定）排序
     M1 = case maps:get('$unknowns', M, undefined) of
              [] -> maps:remove('$unknowns', M);
-             _ -> M
+             undefined -> M;
+             Us -> M#{'$unknowns' := lists:keysort(2, Us)}
          end,
     M2 = case Level of
              no_options -> maps:remove(options, M1);
