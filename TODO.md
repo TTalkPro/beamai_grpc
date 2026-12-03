@@ -16,11 +16,13 @@ M0～M11 已完成（M11 = c75dfe4）。下面是全部未完成项，均不排�
 
 ## 服务端
 
-- [ ] **MAX_CONNECTION_AGE / MAX_CONNECTION_AGE_GRACE**：每个 server 一个进程定期 `ranch:procs` 扫描，到期
+- [x] **MAX_CONNECTION_AGE / MAX_CONNECTION_AGE_GRACE**：每个 server 一个进程定期 `ranch:procs` 扫描，到期
   （±10% 抖动）`sys:terminate` 走 cowboy 的优雅 GOAWAY，宽限期到了 `exit(Pid, kill)`。已实测可行，工作量小。
-  （[grpc-server.md §12](designs/grpc-server.md)）
-- [ ] 接收窗口（1 MiB）与已转发未取上限（1 MiB）做成选项；消息大小上限支持按方法覆盖。
-  （[grpc-server.md §11](designs/grpc-server.md)）
+  （[grpc-server.md §12](designs/grpc-server.md)）→ 已实现：服务端选项 `max_connection_age` /
+  `max_connection_age_grace`，模块 `bgs_conn_age`，验收见 `bgs_SUITE` 的 `max_connection_age` 三例。
+- [x] 接收窗口（1 MiB）与已转发未取上限（1 MiB）做成选项；消息大小上限支持按方法覆盖。
+  （[grpc-server.md §11](designs/grpc-server.md)）→ 已实现：选项 `max_recv_window` / `max_pending`；
+  `max_recv_message_size` / `max_send_message_size` 给表时按方法（`:path`）或服务名覆盖。
 - [ ] reflection 返回整条依赖链还是只返回请求的文件，做成可配置（目前与 grpc-go 一致：同一流上发过的依赖不再发）。
   （[grpc-server.md §12](designs/grpc-server.md)）
 
@@ -28,8 +30,11 @@ M0～M11 已完成（M11 = c75dfe4）。下面是全部未完成项，均不排�
 
 - [ ] **连接进程开销**：单连接小消息 unary 落后 grpcbox 约 1/3，连接进程占约九成 reductions。
   （[bench-grpc.md](designs/bench-grpc.md)）
-  - [ ] 本仓可改（约 3%）：固定响应头预先编码、metadata 校验与 cowlib 去重；`bg_codec:lookup/1`、
+  - [x] 本仓可改（约 3%）：固定响应头预先编码、metadata 校验与 cowlib 去重；`bg_codec:lookup/1`、
     `parse_content_type` 对常见 content-type 走快速路径（省掉 `string:lowercase`）。
+    → 已做：常见 content-type / subtype 的快速路径、`grpc-accept-encoding` 缓存在 persistent_term、
+    服务端固定响应头每个流只算一次、收请求头时先判保留键再判键是否合法。
+    待重测（`test/bench/run.sh`）确认收益。
   - [ ] 要改上游：每个 RPC 4 次 socket 写的合并（cowboy）、hpack 动态表用列表查找、每次发送遍历全部流算连接缓冲（cowlib）。
 - [ ] 基准补一组 grpcbox 调大 `initial_window_size` 后的 256 KiB 数据（现在它的 interop 配置固定 64 KiB，对它不完全公平）。
 - [ ] **生成代码解码提速**：目前是 gpb 的 0.5～0.7 倍；字段放进函数参数、最后一次构造 map，值的 varint 内联进函数头。

@@ -19,12 +19,16 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | `tls_opts` | `[]` | `tls` 时的 ssl 选项（证书等） |
 | `services` | — | `[ImplModule]`，或 `#{ServiceName => #{module, pb}}` |
 | `unary_interceptors` / `stream_interceptors` | `[]` | 第一个在最外层（§6） |
-| `max_recv_message_size` | 4 MiB | 超过回 `resource_exhausted` |
-| `max_send_message_size` | `infinity` | |
+| `max_recv_message_size` | 4 MiB | 超过回 `resource_exhausted`；也可以给一张表，按方法（`:path`）或服务名覆盖 |
+| `max_send_message_size` | `infinity` | 同上 |
+| `max_recv_window` | 1 MiB | 每个流的接收窗口（字节）；调小会让对端更早被流控顶住 |
+| `max_pending` | 1 MiB | 已转发但 handler 还没取走的字节上限；超过就不再补窗口 |
 | `compression` | `[]` | 响应压缩算法的偏好顺序；与请求的 `grpc-accept-encoding` 取交集 |
 | `max_concurrent_streams` | `100` | HTTP/2 SETTINGS |
 | `max_header_size` | 8 KiB | 请求头大小上限 |
 | `keepalive` | `#{}` | `max_connection_idle`（毫秒，缺省不限）；见 §7 / README |
+| `max_connection_age` | 不限 | 连接年龄上限（毫秒）：到期给连接发 GOAWAY（`MAX_CONNECTION_AGE`，§12） |
+| `max_connection_age_grace` | `infinity` | 宽限期（毫秒）：发 GOAWAY 之后连接还没结束就杀掉（`MAX_CONNECTION_AGE_GRACE`） |
 | `shutdown_timeout` | `30000` | 优雅停机时等进行中 RPC 的上限 |
 | `handler_shutdown` | `5000` | 流结束后 cowboy 清理 handler 进程的超时 |
 | `auth` | — | `fun(Peer, Headers) -> ok \| {error, grpc_error()}`，在连接进程里调用 |
@@ -57,6 +61,7 @@ start(Name, Opts) ->
               tls -> cowboy:start_tls(ref(Name), TransOpts, ProtoOpts)
           end,
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
+    _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
     Res.
 
 -doc """
@@ -68,6 +73,7 @@ stop(Name) ->
     %% 不存在的监听 ranch:suspend_listener 抛 badarg（不是返回 {error, not_found}）
     Health = health_enabled(Name),
     _ = Health andalso beamai_grpc_health:shutdown(Name),
+    ok = bgs_conn_age:stop(Name),
     Res = try ranch:suspend_listener(ref(Name)) of
               ok -> ranch:stop_listener(ref(Name));
               {error, not_found} -> {error, not_found}
@@ -95,7 +101,23 @@ child_spec(Name, Opts) ->
 start_listener(Name, ProtoOpts, {M, F, A}) ->
     Res = apply(M, F, A),
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
+    _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
     Res.
+
+%% 连接年龄上限（§12）：每个 server 一个进程，定期扫描连接、到期发 GOAWAY
+conn_age_init(Name, #{beamai_grpc_server := Config}) ->
+    case maps:get(max_connection_age, Config, infinity) of
+        Age when is_integer(Age), Age > 0 ->
+            Grace = maps:get(max_connection_age_grace, Config, infinity),
+            case bgs_conn_age:start(Name, Age, Grace) of
+                {ok, _} -> ok;
+                {error, Why} ->
+                    logger:error("beamai_grpc_server: cannot start connection age monitor: ~0tp", [Why])
+            end;
+        _ ->
+            ok
+    end;
+conn_age_init(_Name, _) -> ok.
 
 health_init(Name, #{beamai_grpc_server := #{health := true, services := Svcs}}) ->
     beamai_grpc_health:init_server(Name, Svcs);
@@ -133,9 +155,13 @@ listener_args(Name, Opts) ->
                stream_interceptors => maps:get(stream_interceptors, Opts, []),
                max_recv => maps:get(max_recv_message_size, Opts, bg_frame:default_max_recv()),
                max_send => maps:get(max_send_message_size, Opts, infinity),
+               max_recv_window => maps:get(max_recv_window, Opts, 1048576),
+               max_pending => maps:get(max_pending, Opts, 1048576),
                compression => maps:get(compression, Opts, []),
                max_header_size => maps:get(max_header_size, Opts, bg_headers:default_max_header_size()),
                auth => maps:get(auth, Opts, undefined),
+               max_connection_age => maps:get(max_connection_age, Opts, infinity),
+               max_connection_age_grace => maps:get(max_connection_age_grace, Opts, infinity),
                handler_shutdown => maps:get(handler_shutdown, Opts, 5000)},
     ProtoOpts = maps:merge(
                   #{protocols => [http2],

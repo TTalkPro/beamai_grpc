@@ -35,6 +35,9 @@ content_type(Sub) -> <<"application/grpc+", Sub/binary>>.
 -doc "content-type → subtype（小写）；不是 gRPC 时 `error`。".
 -spec parse_content_type(binary() | undefined) -> {ok, binary()} | error.
 parse_content_type(undefined) -> error;
+parse_content_type(<<"application/grpc">>) -> {ok, <<"proto">>};
+parse_content_type(<<"application/grpc+proto">>) -> {ok, <<"proto">>};
+parse_content_type(<<"application/grpc+json">>) -> {ok, <<"json">>};
 parse_content_type(CT) ->
     [Main | _] = binary:split(CT, <<";">>),
     case string:lowercase(bg_metadata:trim(Main)) of

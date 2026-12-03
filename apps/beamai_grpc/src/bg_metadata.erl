@@ -127,7 +127,8 @@ wire_value(K, V) ->
 -doc "wire 头 → metadata：去掉保留键和非法键，`-bin` 按 `,` 拆分后解码。".
 -spec from_headers([{binary(), binary()}]) -> metadata().
 from_headers(Hs) ->
-    lists:append([from_header(K, V) || {K, V} <- Hs, valid_key(K), not is_reserved(K)]).
+    %% 先看是不是保留键（框架的头占大多数），再看键合不合法
+    lists:append([from_header(K, V) || {K, V} <- Hs, not is_reserved(K), valid_key(K)]).
 
 from_header(K, V) ->
     case is_binary_key(K) of

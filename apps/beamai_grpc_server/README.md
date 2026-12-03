@@ -23,5 +23,6 @@ moduledoc，流 API 见 `bgs_stream_ref`，调用上下文见 `bgs_ctx`。四种
 - `reflection => true`：`grpc.reflection.v1` 与 `v1alpha` 的 `ServerReflection`，grpcurl 的 `list` / `describe`
   可用（`scripts/check-grpcurl.sh`）。
 
-与 grpc-go 的差异：keepalive 只支持 `max_connection_idle`；不做服务端主动 PING、ping strike、
-`MAX_CONNECTION_AGE`（评估见设计 §12）。
+与 grpc-go 的差异：keepalive 只支持 `max_connection_idle`；不做服务端主动 PING、ping strike
+（评估见设计 §12）。连接年龄上限 `MAX_CONNECTION_AGE` / `MAX_CONNECTION_AGE_GRACE` 已实现：
+选项 `max_connection_age` / `max_connection_age_grace`（毫秒），到期给连接发 GOAWAY，已开着的流照常跑完。

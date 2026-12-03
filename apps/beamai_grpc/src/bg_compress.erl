@@ -14,6 +14,7 @@
          compress/2, decompress/3, accept_header/0, accept_header/1, parse_accept/1, choose/2]).
 
 -define(KEY, {?MODULE, custom}).
+-define(ACCEPT_KEY, {?MODULE, accept}).
 -define(BUILTIN, [<<"identity">>, <<"gzip">>, <<"deflate">>]).
 
 -doc "已支持的算法名：内置在前，自定义按登记顺序。".
@@ -29,12 +30,16 @@ register(Mod) ->
     Name = Mod:name(),
     case lists:member(Name, ?BUILTIN) of
         true -> {error, builtin};
-        false -> persistent_term:put(?KEY, lists:keystore(Name, 1, custom(), {Name, Mod})), ok
+        false ->
+            persistent_term:put(?KEY, lists:keystore(Name, 1, custom(), {Name, Mod})),
+            refresh_accept(),
+            ok
     end.
 
 -spec unregister(binary()) -> ok.
 unregister(Name) ->
     persistent_term:put(?KEY, lists:keydelete(Name, 1, custom())),
+    refresh_accept(),
     ok.
 
 custom() -> persistent_term:get(?KEY, []).
@@ -97,7 +102,19 @@ inflate_loop(_Z, {need_dictionary, _, _}, _Acc, _N, _Max) ->
 
 -doc "`grpc-accept-encoding` 的值：全部已支持的算法。".
 -spec accept_header() -> binary().
-accept_header() -> accept_header(names()).
+accept_header() ->
+    case persistent_term:get(?ACCEPT_KEY, undefined) of
+        undefined ->
+            H = accept_header(names()),
+            persistent_term:put(?ACCEPT_KEY, H),
+            H;
+        H ->
+            H
+    end.
+
+%% 登记 / 注销之后重算（很少发生）
+refresh_accept() ->
+    persistent_term:put(?ACCEPT_KEY, accept_header(names())).
 
 -spec accept_header([binary()]) -> binary().
 accept_header(Names) -> iolist_to_binary(lists:join(<<",">>, Names)).

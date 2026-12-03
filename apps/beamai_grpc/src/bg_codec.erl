@@ -28,11 +28,24 @@ lookup(Subtype) -> lookup(Subtype, []).
 
 -doc "按 subtype（不分大小写）找编解码器：先自定义，再内置。".
 -spec lookup(binary(), [module()]) -> {ok, module()} | error.
+lookup(<<"proto">>, []) -> {ok, bg_codec_proto};
+lookup(<<"json">>, []) -> {ok, bg_codec_json};
 lookup(Subtype, Custom) ->
     S = string:lowercase(Subtype),
-    case [M || M <- Custom ++ builtin(), string:lowercase(M:content_subtype()) =:= S] of
+    case [M || M <- Custom ++ builtin(), subtype(M) =:= S] of
         [M | _] -> {ok, M};
         [] -> error
+    end.
+
+%% 编解码器的 subtype（小写）；每个模块只算一次，缓存在 persistent_term
+subtype(M) ->
+    case persistent_term:get({?MODULE, subtype, M}, undefined) of
+        undefined ->
+            S = string:lowercase(M:content_subtype()),
+            persistent_term:put({?MODULE, subtype, M}, S),
+            S;
+        S ->
+            S
     end.
 
 -doc "编码；失败（含异常）时 `internal`。".

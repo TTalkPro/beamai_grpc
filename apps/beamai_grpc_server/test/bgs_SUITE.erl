@@ -32,12 +32,14 @@ groups() ->
                   unary_request_count, metadata]},
      {errors, [], [error_with_details, throw_error, crash_does_not_leak, bad_return,
                    error_after_messages]},
-     {limits, [], [max_recv_early, max_recv_compressed, max_send, header_size]},
+     {limits, [], [max_recv_early, max_recv_compressed, max_send, header_size,
+                   max_recv_per_method]},
      {flow, [], [recv_backpressure, send_backpressure]},
      {features, [], [deadline, deadline_already_expired, bad_timeout, cancel,
                      compression_request, compression_response, compression_unknown,
                      interceptors, stream_interceptor_hooks, auth, telemetry]},
-     {lifecycle, [], [graceful_stop, stop_twice, idle_timeout, tls_alpn, child_spec]}].
+     {lifecycle, [], [graceful_stop, stop_twice, idle_timeout, tls_alpn, child_spec,
+                      max_connection_age, max_connection_age_grace, max_connection_age_stream]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([cowboy, gun, telemetry]),
@@ -74,6 +76,8 @@ stop_twice(Config) ->
 opts(max_recv_early) -> #{max_recv_message_size => 1024};
 opts(max_recv_compressed) -> #{max_recv_message_size => 1024};
 opts(max_send) -> #{max_send_message_size => 100};
+opts(max_recv_per_method) -> #{max_recv_message_size => #{<<"/bgstest.Echo/Unary">> => 100,
+                                                           <<"bgstest.Echo">> => 100000}};
 opts(header_size) -> #{max_header_size => 1024};
 opts(compression_response) -> #{compression => [<<"deflate">>, <<"gzip">>]};
 opts(interceptors) ->
@@ -104,6 +108,9 @@ opts(graceful_stop) -> #{shutdown_timeout => 5000};
 %% 缓冲调小，让 cowboy 的 stream_buffer_full 告警在测试数据量下就能触发
 opts(send_backpressure) -> #{http2_opts => #{max_stream_buffer_size => 1000000, max_connection_buffer_size => 2000000}};
 opts(idle_timeout) -> #{keepalive => #{max_connection_idle => 300}};
+opts(max_connection_age) -> #{max_connection_age => 1000, max_connection_age_grace => infinity};
+opts(max_connection_age_grace) -> #{max_connection_age => 1000, max_connection_age_grace => 300};
+opts(max_connection_age_stream) -> #{max_connection_age => 1000, max_connection_age_grace => infinity};
 opts(tls_alpn) ->
     K = [{digest, sha256}, {key, {namedCurve, secp256r1}}],
     #{server_config := S} = public_key:pkix_test_data(#{server_chain => #{root => K, intermediates => [], peer => K},
@@ -373,6 +380,23 @@ max_recv_compressed(Config) ->
     gun:close(C),
     ?assertEqual(resource_exhausted, grpc_status(R2)).
 
+%% 消息大小上限按方法 / 服务覆盖
+max_recv_per_method(Config) ->
+    C = conn(Config),
+    S = gun:headers(C, <<"POST">>, path(<<"Unary">>), base_headers()),
+    gun:data(C, S, fin, frame(#{blob => binary:copy(<<0>>, 1000)})),
+    R = collect(C, S),
+    %% Unary 的上限是 100 字节
+    ?assertEqual(resource_exhausted, grpc_status(R)),
+    gun:close(C),
+    %% ServerStream 走服务名的上限（100000），1 KiB 的消息没问题
+    C2 = conn(Config),
+    S2 = gun:headers(C2, <<"POST">>, path(<<"ServerStream">>), base_headers()),
+    gun:data(C2, S2, fin, frame(#{blob => binary:copy(<<0>>, 1000)})),
+    R2 = collect(C2, S2),
+    gun:close(C2),
+    ?assertEqual(ok, grpc_status(R2)).
+
 max_send(Config) ->
     R = call(Config, <<"Unary">>, [#{text => <<"big">>, n => 1000}]),
     ?assertEqual(resource_exhausted, grpc_status(R)),
@@ -579,3 +603,80 @@ child_spec(Config) ->
     R = call([{port, Port} | Config], <<"Unary">>, [#{text => <<"e">>}]),
     ?assertMatch([#{text := <<"e">>}], msgs(R)),
     exit(Sup, shutdown).
+
+%%--------------------------------------------------------------------
+%% MAX_CONNECTION_AGE（designs/grpc-server.md §12）
+
+%% 到期后连接收到 GOAWAY（优雅关闭），随后连接结束；监听照常服务新连接
+max_connection_age(Config) ->
+    {ok, Sock} = gen_tcp:connect("localhost", ?config(port, Config),
+                                 [binary, {active, false}, {packet, raw}]),
+    ok = gen_tcp:send(Sock, h2_preface()),
+    ?assertEqual(goaway, await_goaway(Sock, 10000)),
+    %% 没有流的连接发完 GOAWAY 就结束
+    ?assertEqual({error, closed}, await_closed(Sock, 5000)),
+    gen_tcp:close(Sock),
+    %% 监听还在
+    R = call(Config, <<"Unary">>, [#{text => <<"after">>}]),
+    ?assertEqual(ok, grpc_status(R)).
+
+%% 宽限期到了连接还没结束就杀掉（这里的流一直挂着）
+max_connection_age_grace(Config) ->
+    C = conn(Config),
+    S = gun:headers(C, <<"POST">>, path(<<"ServerStream">>), base_headers()),
+    gun:data(C, S, fin, frame(#{text => <<"sleep">>, n => 20000})),
+    Pid = receive {handler, P} -> P after 5000 -> ct:fail(no_handler) end,
+    %% 服务端把连接杀掉，handler 进程跟着死（它和连接进程 link）
+    ?assertEqual(true, await_dead(Pid, 8000)),
+    gun:close(C).
+
+%% 优雅关闭：GOAWAY 之后已经开着的流照常跑完
+max_connection_age_stream(Config) ->
+    C = conn(Config),
+    S = gun:headers(C, <<"POST">>, path(<<"ServerStream">>), base_headers()),
+    gun:data(C, S, fin, frame(#{text => <<"sleep">>, n => 3000})),
+    R = collect(C, S),
+    ?assertEqual(ok, grpc_status(R)),
+    gun:close(C).
+
+%%--------------------------------------------------------------------
+%% HTTP/2 裸连接（只看线上的帧）
+
+h2_preface() ->
+    <<"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", 0:24, 4:8, 0:8, 0:32>>.
+
+%% 读到 GOAWAY 帧（类型 7）
+await_goaway(Sock, Timeout) ->
+    case gen_tcp:recv(Sock, 9, Timeout) of
+        {ok, <<Len:24, 7:8, _/binary>>} ->
+            {ok, _} = gen_tcp:recv(Sock, Len, Timeout),
+            goaway;
+        {ok, <<Len:24, _Type:8, _/binary>>} ->
+            {ok, _} = gen_tcp:recv(Sock, Len, Timeout),
+            await_goaway(Sock, Timeout);
+        {error, Reason} ->
+            {error, Reason}
+    end.
+
+%% 等对端关掉连接
+await_closed(Sock, Timeout) ->
+    case gen_tcp:recv(Sock, 1, Timeout) of
+        {error, closed} -> {error, closed};
+        {error, Reason} -> {error, Reason};
+        {ok, _} -> await_closed(Sock, Timeout)
+    end.
+
+%% 等进程死掉；超时返回 false
+await_dead(Pid, Timeout) ->
+    Deadline = erlang:monotonic_time(millisecond) + Timeout,
+    await_dead_loop(Pid, Deadline).
+
+await_dead_loop(Pid, Deadline) ->
+    case is_process_alive(Pid) of
+        false -> true;
+        true ->
+            case erlang:monotonic_time(millisecond) >= Deadline of
+                true -> false;
+                false -> timer:sleep(50), await_dead_loop(Pid, Deadline)
+            end
+    end.

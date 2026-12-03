@@ -178,7 +178,8 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 - unary：handler 把响应头、消息、trailers 一次交给连接进程，不等发送确认。
 - 取消：连接进程先给 handler 发 `{bgs, Ref, cancel}` 再 `exit(Pid, {shutdown, cancelled})`；不 trap_exit
   的 handler 立刻结束，`bgs_ctx:cancelled/1` 只对 trap_exit 的 handler 有意义。deadline 到期直接 `kill`。
-- 接收窗口（1 MiB）与已转发未取上限（1 MiB）目前是常量；消息大小上限只有 server 级，没有按方法覆盖。
+- 接收窗口（1 MiB）与已转发未取上限（1 MiB）M8 时是常量；消息大小上限只有 server 级。M12 补上：
+  选项 `max_recv_window` / `max_pending`，消息大小上限可以给一张表（按方法 `:path` 或服务名覆盖）。
 - `compression` 缺省 `[]`：不主动压缩响应（与 grpc-go 一致）；请求方向接受所有已注册算法。
 - keepalive 只映射了 `max_connection_idle`（见 tasks/M8 结果）；`idle_timeout` / `inactivity_timeout` 缺省不限。
 - 优雅停机：`ranch:suspend_listener` + `ranch:stop_listener`；连接的 `shutdown`（ranch）与 cowboy 的
@@ -221,3 +222,19 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 | 服务端主动 PING | cowboy 没有。死连接用 TCP keepalive（ranch `socket_opts` 里 `{keepalive, true}`）兜底；HTTP/2 层的 PING 要改 cowboy。 |
 | ping strike（PING 太频繁回 ENHANCE_YOUR_CALM） | cowboy 在连接进程里直接回 PING ACK，没有回调，只能靠 `max_received_frame_rate` 粗略限制。精确实现要给 cowboy 加选项（例如按 PING 计数的速率上限），等于改上游。暂不做；需要时先给 cowboy 提 issue。 |
 | 自己写连接进程 | 不值得：要重做 cowboy_http2 的流量控制、设置协商、优雅关闭，只为了 ping strike。 |
+
+**M12 补上的部分**：
+
+- `MAX_CONNECTION_AGE` / `MAX_CONNECTION_AGE_GRACE`（选项 `max_connection_age` / `max_connection_age_grace`，
+  毫秒）：模块 `bgs_conn_age`，每个 server 一个进程。定期 `ranch:procs/2` 扫描连接，第一次看到某个连接时
+  记下时刻并算一个到期时刻（年龄 ± 10% 的抖动，同一批进来的连接不会同时到期）。到期后
+  `sys:terminate/3` 让 cowboy 的连接进程走 `initiate_closing`：先发 GOAWAY，已经开着的流照常收发，
+  流结束（或 cowboy 自己的 `goaway_complete_timeout` 到期）后连接才退出；宽限期到了连接还在就
+  `exit(Pid, kill)`。扫描间隔是年龄的 1/10（最少 1 s），所以到期时刻的精度就是扫描间隔；宽限期用定时器
+  精确到毫秒。监听没了（停机或被监督树重启）这个进程自己退出。
+  验收：`bgs_SUITE` 的 `max_connection_age`（裸连接收到 GOAWAY，之后连接结束、监听照常服务）、
+  `max_connection_age_grace`（宽限期到了连接被杀掉，handler 进程跟着死）、
+  `max_connection_age_stream`（GOAWAY 之后已经开着的流照常跑完）。
+- 接收窗口与已转发未取上限做成选项：`max_recv_window`（缺省 1 MiB）、`max_pending`（缺省 1 MiB）。
+- 消息大小上限按方法覆盖：`max_recv_message_size` / `max_send_message_size` 给整数是全局上限；给一张表时
+  先按方法路径（`:path`）找、再按服务名找，都没有就用表里的 `default`（没有则回缺省值）。

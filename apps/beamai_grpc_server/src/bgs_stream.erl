@@ -10,11 +10,14 @@
 - 接收背压：拆出的完整消息直接发给 handler；handler 每取一条回一个 ack。已转发未取走的字节
   不超过阈值时，每收一段 DATA 就用 `{flow, N}` 补回窗口；超过就扣着，等 ack 再补——对端被
   HTTP/2 流控顶住。半条消息留在拆帧缓冲里的字节照常补窗口（否则大消息会卡死）。
+  窗口大小（`max_recv_window`）与阈值（`max_pending`）是 server 选项，缺省各 1 MiB。
 - 发送背压：handler 的每条消息都要等确认；cowboy 发来 `{alarm, stream_buffer_full |
   connection_buffer_full, on}` 时暂停确认，`off` 时补上（与 `cowboy_stream_h` 相同）。
 - 结束：已发过响应头就发 trailers，否则 Trailers-Only；随后 `stop`（请求方向还没结束时
   cowboy 回 RST_STREAM NO_ERROR）。deadline 到期杀掉 handler、回 deadline_exceeded；
   `terminate/3` 时调用还没结束（客户端 RST_STREAM、连接断开）就取消 handler。
+- 消息大小上限：server 级的 `max_recv_message_size` / `max_send_message_size` 可以给一张表，
+  按方法（`:path`）或服务名覆盖（见 `beamai_grpc_server` 的选项表）。
 """.
 -behaviour(cowboy_stream).
 
@@ -92,7 +95,7 @@ start(Sid, Req, Config, Entry, Codec, Parsed) ->
             resp_headers => [], resp_trailers => [],
             compression => response_encoding(Prefs, Accept), accept => Accept, ref => Ref},
     Args = #{conn => self(), sid => Sid, ref => Ref, entry => Entry, ctx => Ctx, codec => Codec,
-             max_send => maps:get(max_send, Config), t0 => T0, meta => Meta,
+             max_send => max_send(Config, Entry), t0 => T0, meta => Meta,
              unary_interceptors => maps:get(unary_interceptors, Config),
              stream_interceptors => maps:get(stream_interceptors, Config)},
     Pid = proc_lib:spawn_link(bgs_handler, run, [Args]),
@@ -101,10 +104,41 @@ start(Sid, Req, Config, Entry, Codec, Parsed) ->
                 Ms -> erlang:send_after(Ms, self(), {{self(), Sid}, {bgs, deadline}})
             end,
     St = #{handler => Pid, ref => Ref, sub => Sub, accept => Accept,
-           frame => bg_frame:new(#{max_recv => maps:get(max_recv, Config), encoding => ReqEnc, flags => true}),
+           frame => bg_frame:new(#{max_recv => max_recv(Config, Entry), encoding => ReqEnc, flags => true}),
            pending => 0, withheld => 0, headers_sent => false, finished => false, trailers_md => [],
+           pending_limit => maps:get(max_pending, Config, ?PENDING_LIMIT),
            alarms => [], acks_owed => 0, timer => Timer, t0 => T0, meta => Meta},
-    {[{spawn, Pid, Shutdown}, {flow, ?INITIAL_FLOW}], St}.
+    {[{spawn, Pid, Shutdown}, {flow, maps:get(max_recv_window, Config, ?INITIAL_FLOW)}], St}.
+
+%%--------------------------------------------------------------------
+%% 消息大小上限：整数，或者按方法 / 服务覆盖的表
+
+%% 接收消息大小上限
+max_recv(#{max_recv := Opt}, Entry) ->
+    case limit(Opt, Entry) of
+        undefined -> bg_frame:default_max_recv();
+        V -> V
+    end.
+
+%% 发送消息大小上限
+max_send(#{max_send := Opt}, Entry) ->
+    case limit(Opt, Entry) of
+        undefined -> infinity;
+        V -> V
+    end.
+
+%% 表里先按方法路径找，再按服务名找，都没有就用 `default`
+limit(Opt, #{path := Path, service := Svc}) when is_map(Opt) ->
+    case maps:find(Path, Opt) of
+        {ok, V} -> V;
+        error ->
+            case maps:find(Svc, Opt) of
+                {ok, V} -> V;
+                error -> maps:get(default, Opt, undefined)
+            end
+    end;
+limit(Opt, _Entry) ->
+    Opt.
 
 %% 服务端偏好顺序里第一个客户端接受的算法
 response_encoding([], _Accept) -> <<"identity">>;
@@ -119,6 +153,7 @@ response_encoding([Alg | Rest], Accept) ->
 -spec data(cowboy_stream:streamid(), cowboy_stream:fin(), binary(), map()) -> {cowboy_stream:commands(), map()}.
 data(_Sid, _IsFin, _Data, #{finished := true} = St) -> {[], St};
 data(_Sid, IsFin, Data, #{frame := F0, handler := Pid, ref := Ref, pending := P0, withheld := W0} = St) ->
+    Limit = maps:get(pending_limit, St, ?PENDING_LIMIT),
     case bg_frame:push(Data, F0) of
         {ok, Msgs, F1} ->
             [Pid ! {bgs, Ref, {msg, M, C}} || {C, M} <- Msgs],
@@ -126,7 +161,7 @@ data(_Sid, IsFin, Data, #{frame := F0, handler := Pid, ref := Ref, pending := P0
             Size = byte_size(Data),
             {Flow, W1} = if
                              IsFin =:= fin; Size =:= 0 -> {[], W0};
-                             P1 > ?PENDING_LIMIT -> {[], W0 + Size};
+                             P1 > Limit -> {[], W0 + Size};
                              true -> {[{flow, Size}], W0}
                          end,
             St1 = St#{frame := F1, pending := P1, withheld := W1},
@@ -155,7 +190,7 @@ info(_Sid, _Msg, #{finished := true} = St) ->
     {[], St};
 info(_Sid, {bgs, {ack, N}}, #{pending := P0, withheld := W} = St) ->
     P = max(0, P0 - N),
-    case P =< ?PENDING_LIMIT andalso W > 0 of
+    case P =< maps:get(pending_limit, St, ?PENDING_LIMIT) andalso W > 0 of
         true -> {[{flow, W}], St#{pending := P, withheld := 0}};
         false -> {[], St#{pending := P}}
     end;
@@ -187,9 +222,18 @@ info(_Sid, _Other, St) ->
     {[], St}.
 
 headers(_Md, _Enc, #{headers_sent := true} = St) -> {[], St};
-headers(Md, Enc, #{sub := Sub} = St) ->
-    H = bg_headers:response_headers(#{subtype => Sub, encoding => Enc, metadata => Md}),
+headers(Md, Enc, St0) ->
+    %% 固定的头（content-type / grpc-encoding / grpc-accept-encoding）每个流算一次
+    St = case St0 of
+             #{resp_fixed := {E, _}} when E =:= Enc -> St0;
+             _ -> St0#{resp_fixed => {Enc, fixed_headers(St0, Enc)}}
+         end,
+    {_, Fixed} = maps:get(resp_fixed, St),
+    H = Fixed ++ bg_metadata:to_headers(Md),
     {[{headers, 200, to_map(H)}], St#{headers_sent := true}}.
+
+fixed_headers(#{sub := Sub}, Enc) ->
+    bg_headers:response_headers(#{subtype => Sub, encoding => Enc, metadata => []}).
 
 ack(#{alarms := [], handler := Pid, ref := Ref} = St) ->
     Pid ! {bgs, Ref, send_ack},
