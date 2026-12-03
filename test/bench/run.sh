@@ -14,7 +14,7 @@ DURATION="${DURATION:-10s}"
 WARMUP="${WARMUP:-2s}"
 ROUNDS="${ROUNDS:-3}"
 OUT="$ROOT/_build/bench"
-SERVERS="${*:-ours grpcbox}"
+SERVERS="${*:-ours grpcbox grpcbox_bigwin}"
 PROTO_ROOT="$REFS/grpc-proto"
 cd "$ROOT"
 
@@ -40,18 +40,29 @@ wait_port() { for _ in $(seq 1 100); do (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev
 COOKIE="bgb$$"
 NODE_SUFFIX="$$"
 
-start_server() {  # start_server <ours|grpcbox> <port>
+start_server() {  # start_server <ours|grpcbox|grpcbox_bigwin> <port>
   case "$1" in
     ours)
       erl -noshell -sname "bgb_srv$NODE_SUFFIX" -setcookie "$COOKIE" -pa _build/default/lib/*/ebin \
           -pa _build/interop -pa "$OUT" -s bgi_server main -extra --port="$2" --compression=none >/dev/null 2>&1 & PIDS+=($!) ;;
-    grpcbox)
-      (cd "$OUT/grpcbox" && exec erl -noshell -sname "bgb_box$NODE_SUFFIX" -setcookie "$COOKIE" \
+    grpcbox|grpcbox_bigwin)
+      # grpcbox 的 interop 配置把 initial_window_size 定在 65535（对大消息不公平）；
+      # grpcbox_bigwin 是把它调大后的对照
+      local win='#{initial_window_size => 65535}'
+      [ "$1" = grpcbox_bigwin ] && win="#{initial_window_size => ${GRPCBOX_WINDOW:-1048576}}"
+      (cd "$OUT/grpcbox" && exec erl -noshell -sname "bgb_box${1}_$NODE_SUFFIX" -setcookie "$COOKIE" \
           -pa _build/interop/lib/*/ebin -pa _build/interop/extras/interop/src -pa "$OUT" -eval "
             {ok, [Cfg]} = file:consult(\"interop/config/sys.config\"),
             [S] = proplists:get_value(servers, proplists:get_value(grpcbox, Cfg)),
+            S1 = case S of
+                     #{server_opts := SO} ->
+                         S#{server_opts => SO${win}};
+                     _ ->
+                         S
+                 end,
+            S2 = S1#{listen_opts => #{port => $2, ip => {127,0,0,1}}},
             application:load(grpcbox),
-            application:set_env(grpcbox, servers, [S#{listen_opts => #{port => $2, ip => {127,0,0,1}}}]),
+            application:set_env(grpcbox, servers, [S2]),
             {ok, _} = application:ensure_all_started(grpcbox),
             receive stop -> ok end." >/dev/null 2>&1) & PIDS+=($!) ;;
   esac
@@ -63,12 +74,12 @@ P1K=$(zeros 1024); P256K=$(zeros 262144)
 R100=$(python3 -c 'import json; print(json.dumps({"response_parameters":[{"size":1024}]*100}))')
 D10=$(python3 -c 'import json; print(json.dumps([{"response_parameters":[{"size":1024}],"payload":{"body":""}}]*10))')
 
-# 名字|方法|数据|并发|连接数
+# 名字|方法|数据|并发|连接数|服务端（缺省 ours grpcbox）
 SCENARIOS=(
   "unary 空消息|EmptyCall|{}|50|1"
   "unary 空消息，8 连接|EmptyCall|{}|200|8"
   "unary 1 KiB|UnaryCall|{\"response_size\":1024,\"payload\":{\"body\":\"$P1K\"}}|50|4"
-  "unary 256 KiB|UnaryCall|{\"response_size\":262144,\"payload\":{\"body\":\"$P256K\"}}|16|4"
+  "unary 256 KiB|UnaryCall|{\"response_size\":262144,\"payload\":{\"body\":\"$P256K\"}}|16|4|ours grpcbox grpcbox_bigwin"
   "server streaming 100×1 KiB|StreamingOutputCall|$R100|20|4"
   "bidi 10 来回×1 KiB|FullDuplexCall|$D10|20|4"
 )
@@ -117,8 +128,9 @@ for srv in $SERVERS; do PORTS[$srv]=$(free_port); start_server "$srv" "${PORTS[$
 ROWS="$OUT/rows.txt"; : > "$ROWS"
 for round in $(seq 1 "$ROUNDS"); do
   for sc in "${SCENARIOS[@]}"; do
-    IFS='|' read -r name method data c conns <<<"$sc"
-    for srv in $SERVERS; do
+    IFS='|' read -r name method data c conns sc_servers <<<"$sc"
+    [ -z "$sc_servers" ] && sc_servers="ours grpcbox"
+    for srv in $sc_servers; do
       PORT=${PORTS[$srv]}
       ghz_run "$PORT" "$method" "$data" "$c" "$conns" "$WARMUP" >/dev/null || true
       [ "$srv" = ours ] && probe_start $(( ${DURATION%s} * 1000 - 500 ))

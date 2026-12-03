@@ -26,7 +26,16 @@ beamai_protoc [选项] FILE.proto...
 -spec main([string()]) -> no_return().
 main(Args) ->
     ok = ensure_builtin_protos(),
-    erlang:halt(run(Args)).
+    case plugin_mode(Args) of
+        true -> bpc_plugin:main([]);
+        false -> erlang:halt(run(Args))
+    end.
+
+%% 插件模式：protoc 用 --plugin=protoc-gen-beamai=<这个 escript> 调用它（不带参数），
+%% 请求从 stdin 来、响应写 stdout；显式给 --plugin 也行
+plugin_mode([]) -> filename:basename(escript:script_name()) =:= "protoc-gen-beamai";
+plugin_mode(["--plugin"]) -> true;
+plugin_mode(_) -> false.
 
 -doc "执行一次，返回退出码（测试用）。".
 -spec run([string()]) -> 0 | 1 | 2.
