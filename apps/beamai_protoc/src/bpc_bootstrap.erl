@@ -8,15 +8,37 @@ descriptor 与 WKT 模块（`google_protobuf_*_pb`）。
 - `check` 模式不写文件，只与已提交的版本比较（`scripts/bootstrap.sh --check`，CI 用）。
 """.
 
--export([run/2, main/1]).
+-export([run/2, run_rpc/2, main/1]).
 
--doc "命令行入口：`main([\"write\" | \"check\", OutDir])`。".
+-doc """
+命令行入口：`main([\"write\" | \"check\", ProtobufDir])`，或再加一个 `GrpcDir`：
+同时生成 `beamai_grpc` 用的 `google_rpc_*_pb`（`run_rpc/2`）。
+""".
 -spec main([string()]) -> no_return().
 main([Mode, OutDir]) ->
+    finish(run(list_to_atom(Mode), OutDir));
+main([Mode, OutDir, GrpcDir]) ->
     case run(list_to_atom(Mode), OutDir) of
-        ok -> halt(0);
-        {error, Why} -> io:format(standard_error, "~ts~n", [Why]), halt(1)
+        ok -> finish(run_rpc(list_to_atom(Mode), GrpcDir));
+        Err -> finish(Err)
     end.
+
+finish(ok) -> halt(0);
+finish({error, Why}) -> io:format(standard_error, "~ts~n", [Why]), halt(1).
+
+-define(RPC_FILES, [<<"google/rpc/code.proto">>, <<"google/rpc/status.proto">>,
+                    <<"google/rpc/error_details.proto">>]).
+
+-doc """
+生成 `beamai_grpc` 提交的 `google_rpc_<基名>_pb`（`google.rpc.Status` 与 error_details，
+grpc-common.md §1 `bg_error`）。它们依赖已有的 `google_protobuf_*_pb`，不需要两轮。
+""".
+-spec run_rpc(write | check, file:filename()) -> ok | {error, iodata()}.
+run_rpc(Mode, OutDir) ->
+    Inc = bpc_imports:builtin_dir(),
+    {ok, Result, _} = bpc_front:compile(?RPC_FILES, #{include_paths => [Inc]}),
+    Outs = [bpc_gen_erl:generate(F, Result, #{module_name_prefix => "google_rpc_"}) || F <- ?RPC_FILES],
+    emit(Mode, OutDir, Outs).
 
 -doc "生成到 OutDir（`write`），或与 OutDir 里的现有文件比较（`check`）。".
 -spec run(write | check, file:filename()) -> ok | {error, iodata()}.
@@ -33,6 +55,9 @@ run(Mode, OutDir) ->
             load(Erl0)
     end,
     Outs = [bpc_gen_erl:generate(F, Result, #{}) || F <- Files],
+    emit(Mode, OutDir, Outs).
+
+emit(Mode, OutDir, Outs) ->
     case Mode of
         write ->
             [ok = file:write_file(filename:join(OutDir, atom_to_list(M) ++ ".erl"), Erl)

@@ -132,3 +132,24 @@ server 和 client 共用同一种函数式拦截器形状，两边各自实现�
 6. 压缩协商按完整算法名匹配，不认识的算法回 unimplemented 并附 accept-encoding，不转原子。
 7. 消息大小上限与 resource_exhausted；请求头大小上限。
 8. RST_STREAM 与 HTTP 状态的映射；取消信号传给 handler；客户端有 cancel API。
+
+## 10. 实现记录（M7，2026-12-03）
+
+与上文的出入：
+
+- `bg_frame:push/2` 返回 `{ok, [Msg], St} | {error, grpc_error()}`（错误直接带状态和消息，server / client
+  不用再翻译）；另有 `finish/1`：END_STREAM 时缓冲里还有半条消息判 `internal`。
+- `bg_codec` 的 callback 是 `encode(Msg, Ctx)` / `decode(Bin, Ctx)`，返回 `{ok, _} | {error, _}`；
+  `Ctx` 带 `type`（消息全名）和可选的 `pb_module`（桩里的方法元数据带着，省一次注册表查找）。
+  `bg_codec:encode/3`、`decode/3` 把失败和异常统一成 `internal`（与 grpc-go 一致）。
+- `user-agent` 也是保留键：不进 metadata（服务端经 `parse_request` 的 `user_agent` 字段拿到），
+  这样 handler 原样回显 metadata 时不会把 `user-agent` 带进响应（§9.4）。
+- `grpc_error()` 多一个可选的 `status_details`：收到的原始 `grpc-status-details-bin`，代理场景原样转发。
+- `bg_headers:parse_request/2` 的错误分两种：`{error, {http, 415}}`（content-type 不是 gRPC），
+  `{error, grpc_error(), ExtraTrailers}`（头太大、timeout 非法、编码不支持——最后一种
+  ExtraTrailers 带 `grpc-accept-encoding`）。
+- timeout 编码从最细的单位选起，换粗单位时向上取整；超过 `99999999H` 封顶；`0` 编成 `0n`。
+- `bg_error:from_exception/3`：除 `throw({grpc_error, E})` 外一律 `unknown`，消息里不带异常细节。
+- `bg_telemetry` 的接口是 `start/2`、`stop/3`、`exception/6`、`event/3`（server / client 的调用生命周期
+  是异步的，不用 `telemetry:span/3`）。
+- `google_rpc_*_pb` 由 `scripts/bootstrap.sh` 生成并提交在 `beamai_grpc/src`。

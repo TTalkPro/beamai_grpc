@@ -1,0 +1,57 @@
+-module(bg_codec).
+-moduledoc """
+消息编解码器（grpc-common.md §1）。content-type `application/grpc+<subtype>` 的 subtype
+决定用哪个编解码器；`application/grpc`（无 subtype）等于 `proto`。
+
+内置 `bg_codec_proto`（`proto`，缺省）与 `bg_codec_json`（`json`）；自定义编解码器实现本
+behaviour，在 server / channel 的配置里列出即可（`lookup/2` 的第二个参数）。
+
+上下文 `ctx()`：`type` 是消息全名；`pb_module` 是生成模块（桩里的方法元数据带着），
+没有时经 `beamai_protobuf` 的注册表查找。
+""".
+
+-export([lookup/1, lookup/2, builtin/0, encode/3, decode/3]).
+
+-export_type([ctx/0]).
+
+-type ctx() :: #{type := atom(), pb_module => module(), atom() => term()}.
+
+-callback content_subtype() -> binary().
+-callback encode(Msg :: term(), ctx()) -> {ok, iodata()} | {error, term()}.
+-callback decode(binary(), ctx()) -> {ok, term()} | {error, term()}.
+
+-spec builtin() -> [module()].
+builtin() -> [bg_codec_proto, bg_codec_json].
+
+-spec lookup(binary()) -> {ok, module()} | error.
+lookup(Subtype) -> lookup(Subtype, []).
+
+-doc "按 subtype（不分大小写）找编解码器：先自定义，再内置。".
+-spec lookup(binary(), [module()]) -> {ok, module()} | error.
+lookup(Subtype, Custom) ->
+    S = string:lowercase(Subtype),
+    case [M || M <- Custom ++ builtin(), string:lowercase(M:content_subtype()) =:= S] of
+        [M | _] -> {ok, M};
+        [] -> error
+    end.
+
+-doc "编码；失败（含异常）时 `internal`。".
+-spec encode(module(), term(), ctx()) -> {ok, iodata()} | {error, beamai_grpc:grpc_error()}.
+encode(Mod, Msg, Ctx) ->
+    wrap(fun() -> Mod:encode(Msg, Ctx) end, "failed to encode message").
+
+-doc "解码；失败（含异常）时 `internal`（与 grpc-go 一致）。".
+-spec decode(module(), binary(), ctx()) -> {ok, term()} | {error, beamai_grpc:grpc_error()}.
+decode(Mod, Bin, Ctx) ->
+    wrap(fun() -> Mod:decode(Bin, Ctx) end, "failed to decode message").
+
+wrap(F, What) ->
+    try F() of
+        {ok, _} = Ok -> Ok;
+        {error, Why} -> {error, internal(What, Why)}
+    catch
+        Class:Why -> {error, internal(What, {Class, Why})}
+    end.
+
+internal(What, Why) ->
+    #{status => internal, message => iolist_to_binary(io_lib:format("~ts: ~0tp", [What, Why]))}.

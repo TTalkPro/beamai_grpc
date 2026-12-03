@@ -1,6 +1,7 @@
 #!/bin/sh
-# 重新生成 beamai_protobuf 里自举的 descriptor / WKT 模块（designs/protoc.md §8.5）。
-#   scripts/bootstrap.sh          生成并覆盖 apps/beamai_protobuf/src/google_protobuf_*_pb.erl
+# 重新生成 beamai_protobuf 里自举的 descriptor / WKT 模块（designs/protoc.md §8.5），
+# 以及 beamai_grpc 里的 google_rpc_*_pb（google.rpc.Status / error_details）。
+#   scripts/bootstrap.sh          生成并覆盖 apps/beamai_protobuf/src/google_protobuf_*_pb.erl 与 apps/beamai_grpc/src/google_rpc_*_pb.erl
 #   scripts/bootstrap.sh --check  只比较，不一致时退出码 1（CI 用）
 set -e
 cd "$(dirname "$0")/.."
@@ -8,4 +9,4 @@ MODE=write
 [ "$1" = "--check" ] && MODE=check
 rebar3 compile >/dev/null
 exec erl -noshell -pa _build/default/lib/*/ebin \
-    -eval "bpc_bootstrap:main([\"$MODE\", \"apps/beamai_protobuf/src\"])"
+    -eval "bpc_bootstrap:main([\"$MODE\", \"apps/beamai_protobuf/src\", \"apps/beamai_grpc/src\"])"

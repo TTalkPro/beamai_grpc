@@ -15,7 +15,7 @@ all() ->
     [closed_enum_unknown, open_enum_unknown, packed_and_expanded, wire_type_mismatch,
      unknown_fields, max_depth, required_fields, utf8, implicit_presence, negative_int32,
      last_wins_and_merge, delimited_editions, deterministic, oneof_flat, merge_msgs,
-     verify_msg, extensions, descriptor, module_naming, errors, introspection, api].
+     verify_msg, extensions, descriptor, module_naming, errors, introspection, api, enum_only].
 
 %%--------------------------------------------------------------------
 
@@ -333,3 +333,22 @@ api(Config) ->
                  unicode:characters_to_list(beamai_protoc:format_error(E))),
     {ok, Ir} = beamai_protoc:parse(filename:join(Dir, "proto/b.proto"), #{}),
     ?assertMatch(#{name := <<"b.proto">>, message_type := [#{name := <<"B">>}]}, Ir).
+
+%% 只有枚举的文件（如 google/rpc/code.proto）：消息函数照常报 unknown_message，枚举可用；
+%% 消息相关函数和枚举编码函数带 nowarn_function（否则 dialyzer 报 no_return / 不可能的 guard）
+enum_only(Config) ->
+    Mod = gen(Config, [{"eo.proto", <<"syntax = \"proto3\"; package eo; enum Code { OK = 0; BAD = 1; }">>}]),
+    ?assertEqual([], Mod:message_names()),
+    ?assertEqual(1, Mod:enum_value('eo.Code', 'BAD')),
+    ?assertError({protobuf_encode, unknown_message, _}, Mod:encode_msg(#{}, 'eo.X')),
+    ?assertError({protobuf_decode, unknown_message, _}, Mod:decode_msg(<<>>, 'eo.X')),
+    %% -dialyzer 属性不进 module_info，读生成的源文件（gen/3 用 .erl 路径加载，code:which 就是它）
+    {ok, Src} = file:read_file(code:which(Mod)),
+    ?assertNotEqual(nomatch, binary:match(Src, <<"-dialyzer({nowarn_function,">>)),
+    %% erl_prettypr 把 F/A 列表排成 {F, A}
+    ?assertMatch({match, _}, re:run(Src, "\\{ee_1, 1\\}")),
+    ?assertMatch({match, _}, re:run(Src, "\\{'\\$decode', 5\\}")),
+    %% 有消息的文件不带
+    Mod2 = gen(Config, [{"em.proto", <<"syntax = \"proto3\"; package em; message M {}">>}]),
+    {ok, Src2} = file:read_file(code:which(Mod2)),
+    ?assertEqual(nomatch, binary:match(Src2, <<"-dialyzer">>)).
