@@ -79,30 +79,35 @@
 
 ### 4.2 AST
 
-用 map 表示，每个节点都带 `pos => {Line, Col}`：
+用 map 表示，每个节点都带 `kind` 和 `pos => {Line, Col}`（列按字节计，从 1 起）。消息、枚举、服务等的 `body` 是**源码顺序的列表**：descriptor 里字段的顺序就是声明顺序，oneof 成员和普通字段交错出现，所以不拆成按类别分组的键。完整说明在 `bpc_parse` 的 moduledoc 里。
 
 ```erlang
-#{kind => file, name => <<"foo/bar.proto">>,
-  syntax => proto2 | proto3 | {edition, 2023 | 2024 | 2026 | unstable},
-  package => <<"foo.bar">> | undefined,
-  imports => [#{path, modifier => none | public | weak | option, pos}],
-  options => [Opt], defs => [Def]}
-
-Def :: #{kind => message, name, visibility => default | export | local,
-         fields, oneofs, nested, enums, extensions, extension_ranges,
-         reserved_ranges, reserved_names, options, pos}
-     | #{kind => enum, name, visibility, values, reserved_ranges, reserved_names, options, pos}
-     | #{kind => service, name, methods, options, pos}
-     | #{kind => extend, extendee, fields, pos}
-
-Field :: #{kind => field, name, number, label => none | optional | required | repeated,
-           type => {scalar, int32 | ...} | {ref, <<"Name">>} | {map, K, V} | {group, Message},
-           options, pos}
-Opt   :: #{name => [{simple, <<"a">>} | {ext, <<"foo.bar">>}], value => Value, pos}
-Value :: {ident, Bin} | {int, I} | {float, F} | {str, Bin} | {bool, B} | {aggregate, TextFmtAst}
+file       #{kind => file, name, syntax, syntax_pos, package, imports, options, defs, comments}
+  syntax   :: proto2 | proto3 | {edition, 2023 | 2024 | 2026 | unstable}
+  imports  :: [#{path, modifier => none | public | weak | option, pos}]
+message    #{kind => message, name, name_pos, visibility => default | export | local, body, pos}
+  body     :: [field | group | oneof | message | enum | extend | extensions | reserved | option]
+field      #{kind => field, label => none | optional | required | repeated,
+             type => {scalar, int32 | ...} | {named, <<"a.B">>} | {map, K, V},
+             name, name_pos, number, options, pos}
+group      #{kind => group, label, name, name_pos, number, options, body, pos}
+oneof      #{kind => oneof, name, name_pos, body, pos}
+enum       #{kind => enum, name, name_pos, visibility, body, pos}   % enum_value | option | reserved
+service    #{kind => service, name, name_pos, body, pos}            % rpc | option
+rpc        #{kind => rpc, name, name_pos, input => #{type, stream}, output => #{type, stream}, options, pos}
+extend     #{kind => extend, extendee, body, pos}
+extensions #{kind => extensions, ranges => [{Start, End | max}], options, pos}
+reserved   #{kind => reserved, ranges, pos} | #{kind => reserved, names => [#{name, pos}], pos}
+option     #{kind => option, name => [{simple, Bin} | {ext, Bin}], value, pos}
+  value    :: {ident, Bin} | {neg_ident, Bin} | {int, I} | {float, F | infinity | '-infinity'}
+            | {string, Bin} | {aggregate, bpc_textfmt:message()}
 ```
 
-map 字段在 AST 里保持 `{map, K, V}`，到 IR 阶段才展开成合成的 `XxxEntry` 消息，与 protoc 一致。group 同理，展开成嵌套消息加 `TYPE_GROUP` 字段。
+- 类型名保留源码写法，绝对名带前导点（`<<".foo.Bar">>`），到中端才解析。
+- 范围一律是闭区间（与源码写法一致），换算成 descriptor 的半开区间在 IR 阶段做。
+- map 和 group 在 AST 里保持原样，到 IR 阶段才展开成合成的 `XxxEntry` 消息或嵌套消息加 `TYPE_GROUP` 字段，与 protoc 一致。
+- 关键字都是上下文相关的，判断方式照 protoc 的 parser.cc：`export` / `local` 只在 2024 及以后才当关键字；`map` 后面紧跟 `<` 才是 map 字段；`group` 后面跟标识符才是 group；`rpc M(stream)` 里的 `stream` 是类型名。
+- 嵌套深度上限 32（protoc 的 MaxMessageDeclarationNestingDepth）。
 
 ## 5. 中端
 
