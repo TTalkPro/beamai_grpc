@@ -34,6 +34,8 @@
               'grpc.health.v1.HealthListResponse'/0,
               'grpc.health.v1.HealthCheckResponse.ServingStatus'/0]).
 
+-dialyzer({nowarn_function, [{ee_1, 1}]}).
+
 -type 'grpc.health.v1.HealthCheckResponse.ServingStatus'() :: 'NOT_SERVING' |
                                                               'SERVICE_UNKNOWN' |
                                                               'SERVING' |

@@ -85,6 +85,29 @@
               'google.protobuf.Edition'/0,
               'google.protobuf.SymbolVisibility'/0]).
 
+-dialyzer({nowarn_function,
+           [{ee_2, 1},
+            {ee_13, 1},
+            {ee_12, 1},
+            {ee_18, 1},
+            {ee_14, 1},
+            {ee_15, 1},
+            {ee_16, 1},
+            {ee_17, 1},
+            {ee_20, 1},
+            {ee_5, 1},
+            {ee_4, 1},
+            {ee_9, 1},
+            {ee_10, 1},
+            {ee_7, 1},
+            {ee_6, 1},
+            {ee_3, 1},
+            {ee_11, 1},
+            {ee_8, 1},
+            {ee_19, 1},
+            {ee_1, 1},
+            {ee_21, 1}]}).
+
 -type 'google.protobuf.ExtensionRangeOptions.VerificationState'() :: 'DECLARATION' |
                                                                      'UNVERIFIED'.
 

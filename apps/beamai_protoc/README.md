@@ -8,3 +8,11 @@ API：`beamai_protoc:compile_file/2`、`compile_files/2`、`parse/2`。
 
 命令行：`rebar3 escriptize` 后 `_build/default/bin/beamai_protoc -I proto --erl_out=src proto/foo.proto`，
 `--help` 看全部参数。
+
+protoc 插件：
+
+```sh
+rebar3 escriptize
+protoc -I proto --plugin=protoc-gen-beamai=_build/default/bin/beamai_protoc \
+  --beamai_out=grpc=both:src proto/helloworld.proto
+```

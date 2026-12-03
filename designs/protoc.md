@@ -363,7 +363,20 @@ Output :: #{proto := Path, erl := Path, hrl := Path, module := atom(), deps := [
 
 - 命令行：`rebar3 escriptize` 构建出 escript `beamai_protoc`（`beamai_protoc_cli`），参数风格向 protoc 靠拢：`-I` / `--proto_path`、`--erl_out`、`--hrl_out`、`--grpc_out=server,client`、`--descriptor_set_out`、`--module_name_prefix` / `--module_name_suffix` / `--module_name`、`--oneof`、`--no_json`、`--no_unknown`、`--experimental_editions`、`--fatal_warnings`。诊断按 protoc 格式写 stderr，有错退出码 1，参数错误 2。内置 .proto 随归档分发，启动时解到用户缓存目录。
 - API 另有选项 `grpc`（生成桩，见 rebar3-plugin.md §5）、`code => false`（只写 descriptor）；输出里的 `imports` 是传递 import 的磁盘路径（插件做增量用）。
-- 不做 protoc 插件协议（`CodeGeneratorRequest`）。理由是不依赖 protoc 安装；如果以后需要，可以在 IR 之上补，见 M12。
+- protoc 插件：escript 同时是 `protoc-gen-beamai`。protoc 把请求写到 stdin，插件把响应写回 stdout；实现见
+  `bpc_plugin`。
+
+```sh
+rebar3 escriptize
+protoc -I proto --plugin=protoc-gen-beamai=_build/default/bin/beamai_protoc \
+  --beamai_out=grpc=both,no_json:src proto/helloworld.proto
+```
+
+- 请求里的 `FileDescriptorProto` 直接当 IR 用（`bpc_ir` 与 descriptor 形状相同）；不再走解析、链接、选项解释。
+  FeatureSet 缺省值仍由 `bpc_features` 按内置 descriptor.proto 现场算，所以产物与直接编译保持一致。
+- `--beamai_out=<插件参数>:<输出目录>`，参数用逗号分隔：`module_name_prefix` / `module_name_suffix` /
+  `module_name`、`oneof`、`grpc=server|client|both`、`no_json`、`no_unknown`。
+- 限制：editions 的自定义 FeatureSet 扩展不解析。真实 protoc 验收：`scripts/check-plugin.sh`。
 
 ## 10. 风险与未决
 

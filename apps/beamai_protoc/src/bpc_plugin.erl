@@ -8,7 +8,7 @@ protoc 插件模式（`protoc-gen-beamai`，designs/protoc.md §9）：protoc �
 不再走解析、链接、选项解释这几步。特性（presence / packed / utf8 校验等）仍由 `bpc_features`
 按 descriptor 里的信息解析一遍，所以生成结果与直接编译一致。
 
-插件参数（protoc 的 `--beamai_out=key=value,key2:value` 里的那部分）：
+插件参数（protoc 的 `--beamai_out=<参数>:<输出目录>` 里的那部分，逗号分隔）：
 
 - `module_name_prefix` / `module_name_suffix` / `module_name`（`by_file` | `by_package`）；
 - `grpc`（`server` / `client` / 两者，用逗号分隔）：同时生成 gRPC 桩；
@@ -18,7 +18,7 @@ protoc 插件模式（`protoc-gen-beamai`，designs/protoc.md §9）：protoc �
 自定义特性（`FeatureSet` 的扩展）不解析。
 """.
 
--export([main/1, run/1, generate/2]).
+-export([main/1, run/1, generate/1]).
 
 -define(REQ, 'google.protobuf.compiler.CodeGeneratorRequest').
 -define(RESP, 'google.protobuf.compiler.CodeGeneratorResponse').
@@ -31,18 +31,20 @@ protoc 插件模式（`protoc-gen-beamai`，designs/protoc.md §9）：protoc �
 main(_Args) ->
     Bin = read_stdin(),
     Resp = run(Bin),
-    ok = io:put_chars(stdout, Resp),
+    {ok, Out} = file:open("/dev/stdout", [write, binary, raw]),
+    ok = file:write(Out, Resp),
+    _ = file:close(Out),
     halt(0).
 
 -doc "处理一个请求（字节），返回响应字节。".
 -spec run(binary()) -> binary().
 run(Bin) ->
-    Req = google_protobuf_compiler_plugin_pb:decode_msg(Bin, ?REQ),
+    Req = google_protobuf_plugin_pb:decode_msg(Bin, ?REQ),
     Resp = case generate(Req) of
                {ok, Files} -> #{'file' => Files};
                {error, Why} -> #{'error' => unicode:characters_to_binary(Why)}
            end,
-    google_protobuf_compiler_plugin_pb:encode_msg(Resp, ?RESP).
+    iolist_to_binary(google_protobuf_plugin_pb:encode_msg(Resp, ?RESP)).
 
 %%====================================================================
 %% 生成
@@ -53,11 +55,11 @@ run(Bin) ->
 """.
 -spec generate(map()) -> {ok, [map()]} | {error, binary()}.
 generate(Req) ->
-    Opts = opts(maps:get('parameter', Req, <<>>)),
-    Files = maps:get('proto_file', Req, []),
-    ToGen = maps:get('file_to_generate', Req, []),
     try
-        {Result, Irs} = prepare(Files),
+        Opts = opts(maps:get('parameter', Req, <<>>)),
+        Files = maps:get('proto_file', Req, []),
+        ToGen = maps:get('file_to_generate', Req, []),
+        Result = prepare(Files),
         Outs = [out(F, Result, Opts) || F <- ToGen],
         {ok, lists:append(Outs)}
     catch
@@ -81,8 +83,9 @@ prepare(Files) ->
     Resolved = maps:from_list(
                  [{N, element(1, bpc_features:resolve(Ir, #{}, Ctx))}
                   || {N, Ir} <- maps:to_list(All)]),
-    Result = #{irs => All, resolved => Resolved, files => #{}, order => maps:keys(All)},
-    {Result, All}.
+    Locs = maps:merge(maps:get(locs, Desc), maps:from_list([{N, #{}} || N <- maps:keys(Irs0)])),
+    #{irs => All, resolved => Resolved, files => #{}, locs => Locs,
+      order => maps:keys(All)}.
 
 %% protoc 会带上 source_code_info，我们的 IR 里没有这个东西（也不进生成的 descriptor）
 strip_source(F) ->
@@ -140,7 +143,10 @@ opt(K, _V, _Acc) -> throw({plugin_error, "unknown option: " ++ K}).
 %% stdin
 
 read_stdin() ->
-    read_all(standard_io, <<>>).
+    {ok, Dev} = file:open("/dev/stdin", [read, binary, raw]),
+    Bin = read_all(Dev, <<>>),
+    _ = file:close(Dev),
+    Bin.
 
 read_all(Dev, Acc) ->
     case file:read(Dev, 65536) of

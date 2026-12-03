@@ -33,6 +33,8 @@
               'google.protobuf.ListValue'/0,
               'google.protobuf.NullValue'/0]).
 
+-dialyzer({nowarn_function, [{ee_1, 1}]}).
+
 -type 'google.protobuf.NullValue'() :: 'NULL_VALUE' | integer().
 
 -type 'google.protobuf.Struct'() :: #{fields =>

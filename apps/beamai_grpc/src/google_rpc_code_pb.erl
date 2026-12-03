@@ -30,6 +30,8 @@
 
 -export_type(['google.rpc.Code'/0]).
 
+-dialyzer({nowarn_function, [{ee_1, 1}]}).
+
 -dialyzer({nowarn_function,
            [{encode_msg, 2},
             {encode_msg, 3},

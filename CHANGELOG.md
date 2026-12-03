@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- protoc 插件 `protoc-gen-beamai`：读取 `CodeGeneratorRequest`，按与直接编译一致的规则生成消息代码和
+  gRPC 桩；支持模块名、oneof、JSON、未知字段与 `grpc=server|client|both` 参数（`scripts/check-plugin.sh`）。
 - 服务端选项 `reflection` 可以给 `#{deps => all | none}`：`none` 时 reflection 只回请求的文件、不带传递依赖
   （缺省 `all`，与 grpc-go 一致）。
 - 服务端连接年龄上限：`max_connection_age`（毫秒）与 `max_connection_age_grace`（`MAX_CONNECTION_AGE` / `MAX_CONNECTION_AGE_GRACE`）。每个 server 一个进程定期扫描连接，到期（±10% 抖动）用 `sys:terminate/3` 让 cowboy 走优雅 GOAWAY，宽限期到了还没结束就杀掉；已开着的流照常跑完（`bgs_conn_age`）。

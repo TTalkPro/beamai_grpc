@@ -40,7 +40,8 @@
                        <<"google/protobuf/struct.proto">>, <<"google/protobuf/wrappers.proto">>,
                        <<"google/protobuf/field_mask.proto">>, <<"google/protobuf/empty.proto">>,
                        <<"google/protobuf/type.proto">>, <<"google/protobuf/api.proto">>,
-                       <<"google/protobuf/source_context.proto">>]).
+                       <<"google/protobuf/source_context.proto">>,
+                       <<"google/protobuf/compiler/plugin.proto">>]).
 
 -doc "自举进 beamai_protobuf 的 .proto 文件名。".
 -spec bootstrapped() -> [binary()].
@@ -93,10 +94,18 @@ header(#{module := Mod, file := File} = M) ->
          [] -> [];
          _ -> ["-export_type([", join(", ", TypeExports), "]).\n"]
      end,
-     no_message_nowarn(M)].
+     dialyzer_nowarn(M)].
 
-%% 只有枚举 / 服务、没有消息的文件（如 google/rpc/code.proto）：消息相关的函数总是报错，
-%% 枚举编码函数只被 enum_value/2（参数已是原子）调用——dialyzer 对它们的告警没有意义
+%% 枚举编码函数只被 enum_value/2（参数已是原子）调用——dialyzer 对它们的告警没有意义；
+%% 只有枚举 / 服务、没有消息的文件（如 google/rpc/code.proto），消息相关函数也总是报错
+enum_encoder_nowarn(#{enums := Enums}) ->
+    case Enums of
+        [] -> [];
+        _ -> ["-dialyzer({nowarn_function, [", join(", ", [fmt("ee_~b/1", [I])
+                                                           || #{id := I} <- Enums]),
+              "]}).\n"]
+    end.
+
 no_message_nowarn(#{messages := [], ext_msgs := []} = M) ->
     Funs = ["encode_msg/2", "encode_msg/3", "decode_msg/2", "decode_msg/3", "merge_msgs/3",
             "'$encode'/3", "'$decode'/5", "'$merge'/3", "'$verify'/3"]
@@ -104,6 +113,8 @@ no_message_nowarn(#{messages := [], ext_msgs := []} = M) ->
         ++ [fmt("ee_~b/1", [I]) || #{id := I} <- maps:get(enums, M)],
     ["-dialyzer({nowarn_function, [", join(", ", Funs), "]}).\n"];
 no_message_nowarn(_) -> [].
+
+dialyzer_nowarn(M) -> [enum_encoder_nowarn(M), no_message_nowarn(M)].
 
 escape(B) -> string:replace(unicode:characters_to_list(B), "\"", "\\\"", all).
 

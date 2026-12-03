@@ -37,6 +37,8 @@
               'google.protobuf.Field.Cardinality'/0,
               'google.protobuf.Syntax'/0]).
 
+-dialyzer({nowarn_function, [{ee_2, 1}, {ee_1, 1}, {ee_3, 1}]}).
+
 -type 'google.protobuf.Field.Kind'() :: 'TYPE_BOOL' |
                                         'TYPE_BYTES' |
                                         'TYPE_DOUBLE' |

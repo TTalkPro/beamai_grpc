@@ -36,10 +36,10 @@ same_as_cli(Config) ->
     {Dir, Outs, Req} = setup(Config, [{"bp.proto", ?PROTO}, {"dep.proto", ?DEP}], []),
     {ok, Files} = bpc_plugin:generate(Req),
     ?assertEqual([<<"bp_pb.erl">>, <<"bp_pb.hrl">>], names(Files)),
-    [#{proto := P} = O] = [O || O <- Outs, filename:basename(O.proto) =:= "bp.proto"],
-    ?assertEqual({ok, file:read_file(maps:get(erl, O))}, {ok, content(Files, <<"bp_pb.erl">>)}),
-    ?assertEqual({ok, file:read_file(maps:get(hrl, O))}, {ok, content(Files, <<"bp_pb.hrl">>)}),
-    ?assertMatch(true, filelib:is_regular(Dir)).
+    [O] = [O || O <- Outs, filename:basename(maps:get(proto, O)) =:= "bp.proto"],
+    ?assertEqual([read(maps:get(erl, O))], content(Files, <<"bp_pb.erl">>)),
+    ?assertEqual([read(maps:get(hrl, O))], content(Files, <<"bp_pb.hrl">>)),
+    ?assertMatch(true, filelib:is_dir(Dir)).
 
 grpc_stubs(Config) ->
     {_Dir, _Outs, Req0} = setup(Config, [{"bp.proto", ?PROTO}, {"dep.proto", ?DEP}], []),
@@ -53,7 +53,8 @@ options(Config) ->
     Req = Req0#{'parameter' => <<"module_name_prefix=foo_,module_name_suffix=_bar,no_json">>},
     {ok, Files} = bpc_plugin:generate(Req),
     ?assertEqual([<<"foo_bp_bar.erl">>, <<"foo_bp_bar.hrl">>], names(Files)),
-    ?assertEqual(nomatch, binary:match(content(Files, <<"foo_bp_bar.erl">>), <<"from_json">>)).
+    [Erl] = content(Files, <<"foo_bp_bar.erl">>),
+    ?assertEqual(nomatch, binary:match(Erl, <<"from_json">>)).
 
 bad_option(Config) ->
     {_Dir, _Outs, Req0} = setup(Config, [{"bp.proto", ?PROTO}, {"dep.proto", ?DEP}], []),
@@ -86,3 +87,7 @@ names(Files) -> [maps:get('name', F) || F <- Files].
 
 content(Files, Name) ->
     [maps:get('content', F) || F <- Files, maps:get('name', F) =:= Name].
+
+read(Path) ->
+    {ok, Bin} = file:read_file(Path),
+    Bin.

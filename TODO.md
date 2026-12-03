@@ -51,7 +51,7 @@ M0～M11 已完成（M11 = c75dfe4）。下面是全部未完成项，均不排�
 ## protobuf / 编译器
 
 - [ ] records / native records 消息格式（`{msg_format, records | native_records}`）。
-- [ ] protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）。（[protoc.md](designs/protoc.md)）
+- [x] protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）。（[protoc.md](designs/protoc.md)）
 - [ ] text format 完整实现（目前只有选项聚合值所需的子集）。
 
 ## 新功能（第一版的非目标）

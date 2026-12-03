@@ -16,11 +16,15 @@ beamai_protoc [选项] FILE.proto...
 
 诊断按 protoc 的格式写到 stderr；有错退出码 1，参数错误 2。
 
+同一 escript 也是 `protoc-gen-beamai`：`--plugin=protoc-gen-beamai=<这个 escript>` 时读 stdin 的
+`CodeGeneratorRequest`、写 stdout 的 `CodeGeneratorResponse`。
+
 由 `rebar3 escriptize` 打成 escript（`_build/default/bin/beamai_protoc`）。escript 里内置的
 .proto 在归档里，启动时解到 `$XDG_CACHE_HOME/beamai_protoc/<版本>/proto` 再用。
 """.
 
 -export([main/1, run/1]).
+-include_lib("kernel/include/file.hrl").
 
 -doc "escript 入口。".
 -spec main([string()]) -> no_return().
@@ -32,10 +36,18 @@ main(Args) ->
     end.
 
 %% 插件模式：protoc 用 --plugin=protoc-gen-beamai=<这个 escript> 调用它（不带参数），
-%% 请求从 stdin 来、响应写 stdout；显式给 --plugin 也行
-plugin_mode([]) -> filename:basename(escript:script_name()) =:= "protoc-gen-beamai";
+%% 请求从 stdin 的管道来。兼容按惯例软链成 protoc-gen-beamai；显式给 --plugin 也行
+plugin_mode([]) ->
+    filename:basename(escript:script_name()) =:= "protoc-gen-beamai" orelse stdin_is_pipe();
 plugin_mode(["--plugin"]) -> true;
 plugin_mode(_) -> false.
+
+stdin_is_pipe() ->
+    case file:read_file_info("/dev/stdin") of
+        {ok, #file_info{type = device}} -> false; %% 终端 / /dev/null
+        {ok, _} -> true; %% protoc 的请求是管道 / 重定向
+        {error, _} -> false
+    end.
 
 -doc "执行一次，返回退出码（测试用）。".
 -spec run([string()]) -> 0 | 1 | 2.
