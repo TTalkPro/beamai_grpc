@@ -152,3 +152,35 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 | 请求方向的 trailers cowboy 不支持 | gRPC 不使用，忽略 |
 | 服务端不能主动发 RST_STREAM CANCEL | 一律走 trailers，规范允许 |
 | 连接进程里做拆帧 | 大消息拆帧只是拼二进制，开销可接受；解码移到 handler 进程，基准见 M11 |
+
+## 11. M8 实现记录（2026-12-03）
+
+**M8-01 原型结论**（cowboy 2.21.0 / cowlib 2.16）：
+
+- `{flow, N}`：连接进程按"已请求未收到"的字节数维护窗口（`cow_http2_machine:ensure_window`）。`bgs_stream`
+  在 `init/3` 先给 1 MiB，之后每收一段 DATA 补回同样多；已转发给 handler、handler 还没取走的字节超过
+  1 MiB 时扣住不补，等 handler 的 ack。实测 handler 1 s 不取消息时邮箱里 32/160 条（每条 64 KiB），
+  之后全部收到。半条消息留在拆帧缓冲里的字节照常补窗口，否则超过窗口的大消息会卡死。
+- `{alarm, stream_buffer_full | connection_buffer_full, on | off}`：在发送缓冲超过 `max_stream_buffer_size` /
+  `max_connection_buffer_size` 时发给流处理器，做法照 `cowboy_stream_h`（告警期间不给 handler 发送确认）。
+  实测客户端不读时 handler 只交出 17/200 条。`bgs_SUITE:send_backpressure` 是升级 cowboy 前要跑的回归测试。
+- Trailers-Only：`{response, 200, Headers, <<>>}` 发成一个带 END_STREAM 的 HEADERS。
+- 结束流用 `stop`：trailers 还在队列里时 cowboy 等它发完；请求方向还没结束时回 RST_STREAM NO_ERROR。
+- 客户端 RST_STREAM：cowboy 调 `terminate/3`，随后 `cowboy_children:shutdown` 结束 handler。
+- `te`：h2 下 cowboy 发 trailers 并不看请求的 `te`（§3 原来的理由不成立）。仍按 §3 拒绝缺 `te: trailers`
+  的请求（HTTP 400 + Trailers-Only internal），与 grpc-java 一致，也能尽早发现不兼容的代理。
+- cowboy 的头是 map：重复键按规范允许的方式用 `, ` 合并（`-bin` 的接收方按逗号拆分）；响应头的顺序由
+  cowboy 决定（伪头在前）。
+
+**与 §2–§7 的出入**：
+
+- 注册表放在 cowboy 的协议选项里随连接走，不用 `persistent_term`；`child_spec/2` 因此没有副作用。
+- unary：handler 把响应头、消息、trailers 一次交给连接进程，不等发送确认。
+- 取消：连接进程先给 handler 发 `{bgs, Ref, cancel}` 再 `exit(Pid, {shutdown, cancelled})`；不 trap_exit
+  的 handler 立刻结束，`bgs_ctx:cancelled/1` 只对 trap_exit 的 handler 有意义。deadline 到期直接 `kill`。
+- 接收窗口（1 MiB）与已转发未取上限（1 MiB）目前是常量；消息大小上限只有 server 级，没有按方法覆盖。
+- `compression` 缺省 `[]`：不主动压缩响应（与 grpc-go 一致）；请求方向接受所有已注册算法。
+- keepalive 只映射了 `max_connection_idle`（见 tasks/M8 结果）；`idle_timeout` / `inactivity_timeout` 缺省不限。
+- 优雅停机：`ranch:suspend_listener` + `ranch:stop_listener`；连接的 `shutdown`（ranch）与 cowboy 的
+  `goaway_complete_timeout` 都设成 `shutdown_timeout`。到时仍未结束的连接被关闭，客户端看到 `unavailable`。
+- 内置服务（§9）在 M11。
