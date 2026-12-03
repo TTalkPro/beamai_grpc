@@ -1,0 +1,9 @@
+{application, beamai_protobuf, [
+    {description, "Protocol Buffers runtime for generated code"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, [{"GitHub", "https://github.com/TTalkPro/beamai_grpc"}]}
+]}.

@@ -1,0 +1,9 @@
+{application, beamai_protoc, [
+    {description, "Protocol Buffers compiler (proto2/proto3/editions) for Erlang"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [kernel, stdlib, compiler, syntax_tools, beamai_protobuf]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, [{"GitHub", "https://github.com/TTalkPro/beamai_grpc"}]}
+]}.

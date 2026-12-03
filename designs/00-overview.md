@@ -62,7 +62,8 @@ beamai_grpc_client ──► gun (cowlib)
 - `beamai_protobuf` 不依赖任何第三方库。
 - `beamai_protoc` 只依赖 `beamai_protobuf`。它要用到 descriptor.proto 的编解码，这部分代码是自举生成后提交进仓的，见 [protoc.md](protoc.md) §8。
 - `beamai_grpc` 公共库只依赖 `beamai_protobuf`，外加可选的 `telemetry`。
-- 第三方版本：cowboy 2.20.0、gun 2.7.0、cowlib 跟随 cowboy、telemetry 1.x。.13 的 hex 缓存里已经有 cowboy 2.20.0、gun 2.7.0。
+- 第三方版本：cowboy 2.21.0、gun 2.8.0（cowlib 2.22.0、ranch 2.4.0 由它们带入）、telemetry 1.4.3，均为 2026-12 时 hex 上的最新版。
+- 工具：rebar3 ≥ 3.25（cowboy 2.21 / gun 2.8 的 hex 元数据用 `>= x and < y` 写版本要求，3.24 解析不了）。.13 上要用 mise 的 rebar3 3.28，`/usr/local/bin/rebar3` 是 3.24。
 
 ## 4. 各 app 一句话职责
 
@@ -99,7 +100,7 @@ beamai_grpc_client ──► gun (cowlib)
 
 | 里程碑 | 内容 | 任务文件 |
 |---|---|---|
-| M0 | 伞库骨架、CI 脚本、参考资料脚本化 | tasks/M0-skeleton.md |
+| M0 ☑ | 伞库骨架、CI 脚本、参考资料脚本化 | tasks/M0-skeleton.md |
 | M1 | protobuf 运行时 wire 原语 | tasks/M1-runtime-wire.md |
 | M2 | 编译器前端：词法、语法、AST（四种语法版本全覆盖） | tasks/M2-protoc-frontend.md |
 | M3 | 编译器中端：import、名字解析、选项解释、特性解析、校验、IR；与 protoc 对拍 | tasks/M3-protoc-middle.md |

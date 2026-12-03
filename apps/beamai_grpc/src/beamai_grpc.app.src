@@ -1,0 +1,10 @@
+{application, beamai_grpc, [
+    {description, "gRPC common library: status, metadata, framing, compression"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [kernel, stdlib, beamai_protobuf, telemetry]},
+    {optional_applications, [telemetry]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, [{"GitHub", "https://github.com/TTalkPro/beamai_grpc"}]}
+]}.

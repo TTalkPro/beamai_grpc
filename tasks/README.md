@@ -5,7 +5,7 @@
 
 | 里程碑 | 文件 | 依赖 | 状态 |
 |---|---|---|---|
-| M0 伞库骨架 | [M0-skeleton.md](M0-skeleton.md) | — | ☐ |
+| M0 伞库骨架 | [M0-skeleton.md](M0-skeleton.md) | — | ☑ |
 | M1 protobuf 运行时 wire 原语 | [M1-runtime-wire.md](M1-runtime-wire.md) | M0 | ☐ |
 | M2 编译器前端 | [M2-protoc-frontend.md](M2-protoc-frontend.md) | M0 | ☐ |
 | M3 编译器中端 + IR 对拍 | [M3-protoc-middle.md](M3-protoc-middle.md) | M2 | ☐ |

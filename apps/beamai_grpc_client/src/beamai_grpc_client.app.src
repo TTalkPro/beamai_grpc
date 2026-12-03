@@ -1,0 +1,9 @@
+{application, beamai_grpc_client, [
+    {description, "gRPC client on gun"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [kernel, stdlib, ssl, beamai_grpc, gun]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, [{"GitHub", "https://github.com/TTalkPro/beamai_grpc"}]}
+]}.

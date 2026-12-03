@@ -1,0 +1,9 @@
+{application, rebar3_beamai_grpc, [
+    {description, "rebar3 plugin: compile .proto files and generate gRPC stubs"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [kernel, stdlib, beamai_protoc]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, [{"GitHub", "https://github.com/TTalkPro/beamai_grpc"}]}
+]}.
