@@ -1,0 +1,58 @@
+# TODO
+
+M0～M11 已完成（M11 = c75dfe4）。下面是全部未完成项，均不排期；来源见每条后面的链接。
+任务的正式记录仍在 [tasks/M12-later.md](tasks/M12-later.md)，两边一起改。
+
+## 等上游
+
+- [ ] **客户端 GOAWAY 通知**：gun 2.8.0 不把 GOAWAY 告诉连接的 owner，too_many_pings 只能在有流被 GOAWAY 取消时发现。
+  客户端已按运行时探测自动启用 `notify_goaway`，gun 发版支持后无需改代码；届时去掉 README 里的已知限制、
+  确认 `bgc_conn_SUITE:too_many_pings_idle` 不再跳过。不 fork、不随仓库带补丁版 gun、暂不提上游 PR
+  （补丁仅作参考：`patches/gun-2.8.0-notify-goaway.patch`）。（[grpc-client.md §10](designs/grpc-client.md)）
+- [ ] **客户端精确发送背压**：gun 的 event_handler 看不到 DATA 帧何时写出，做不到；等 gun 的 `stream_info`
+  暴露流的本地发送缓冲大小后接上，同样按探测启用。（[grpc-client.md §11](designs/grpc-client.md)）
+- [ ] **服务端 ping strike 与主动 PING**：cowboy 直接回 PING ACK、没有回调，需要 cowboy 加选项；目前靠
+  `max_received_frame_rate` 粗略限制，死连接用 TCP keepalive 兜底。（[grpc-server.md §12](designs/grpc-server.md)）
+
+## 服务端
+
+- [ ] **MAX_CONNECTION_AGE / MAX_CONNECTION_AGE_GRACE**：每个 server 一个进程定期 `ranch:procs` 扫描，到期
+  （±10% 抖动）`sys:terminate` 走 cowboy 的优雅 GOAWAY，宽限期到了 `exit(Pid, kill)`。已实测可行，工作量小。
+  （[grpc-server.md §12](designs/grpc-server.md)）
+- [ ] 接收窗口（1 MiB）与已转发未取上限（1 MiB）做成选项；消息大小上限支持按方法覆盖。
+  （[grpc-server.md §11](designs/grpc-server.md)）
+- [ ] reflection 返回整条依赖链还是只返回请求的文件，做成可配置（目前与 grpc-go 一致：同一流上发过的依赖不再发）。
+  （[grpc-server.md §12](designs/grpc-server.md)）
+
+## 性能
+
+- [ ] **连接进程开销**：单连接小消息 unary 落后 grpcbox 约 1/3，连接进程占约九成 reductions。
+  （[bench-grpc.md](designs/bench-grpc.md)）
+  - [ ] 本仓可改（约 3%）：固定响应头预先编码、metadata 校验与 cowlib 去重；`bg_codec:lookup/1`、
+    `parse_content_type` 对常见 content-type 走快速路径（省掉 `string:lowercase`）。
+  - [ ] 要改上游：每个 RPC 4 次 socket 写的合并（cowboy）、hpack 动态表用列表查找、每次发送遍历全部流算连接缓冲（cowlib）。
+- [ ] 基准补一组 grpcbox 调大 `initial_window_size` 后的 256 KiB 数据（现在它的 interop 配置固定 64 KiB，对它不完全公平）。
+- [ ] **生成代码解码提速**：目前是 gpb 的 0.5～0.7 倍；字段放进函数参数、最后一次构造 map，值的 varint 内联进函数头。
+  （[bench-protobuf.md](designs/bench-protobuf.md)）
+
+## 客户端
+
+- [ ] hedging（gRFC A6 的另一半）。
+- [ ] service config 从 DNS TXT 获取（gRFC A2）。（[grpc-client.md](designs/grpc-client.md)）
+
+## protobuf / 编译器
+
+- [ ] records / native records 消息格式（`{msg_format, records | native_records}`）。
+- [ ] protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）。（[protoc.md](designs/protoc.md)）
+- [ ] text format 完整实现（目前只有选项聚合值所需的子集）。
+
+## 新功能（第一版的非目标）
+
+- [ ] grpc-web（PROTOCOL-WEB.md），以 cowboy 中间层的形式实现。
+- [ ] binary logging、channelz、ORCA。
+- [ ] xDS、ALTS（[00-overview.md](designs/00-overview.md) 列为非目标，暂无计划）。
+
+## 发布
+
+- [ ] 发布到 hex：beamai_protobuf、beamai_protoc、rebar3_beamai_grpc、beamai_grpc、beamai_grpc_server、beamai_grpc_client。
+- [ ] 推送：本地 main 领先 origin 13 个提交，未推送。
