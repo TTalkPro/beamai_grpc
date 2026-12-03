@@ -88,7 +88,8 @@ start(Sid, Req, Config, Entry, Codec, Parsed) ->
     Ref = make_ref(),
     Ctx = #{deadline => Deadline, metadata => Md, peer => Peer, cert => maps:get(cert, Req, undefined),
             method => #{service => Svc, method => Method, path => Path, input_stream => IS, output_stream => OS},
-            server => Server, user_agent => UA, resp_headers => [], resp_trailers => [],
+            server => Server, services => maps:get(services, Config), user_agent => UA,
+            resp_headers => [], resp_trailers => [],
             compression => response_encoding(Prefs, Accept), accept => Accept, ref => Ref},
     Args = #{conn => self(), sid => Sid, ref => Ref, entry => Entry, ctx => Ctx, codec => Codec,
              max_send => maps:get(max_send, Config), t0 => T0, meta => Meta,
@@ -100,7 +101,7 @@ start(Sid, Req, Config, Entry, Codec, Parsed) ->
                 Ms -> erlang:send_after(Ms, self(), {{self(), Sid}, {bgs, deadline}})
             end,
     St = #{handler => Pid, ref => Ref, sub => Sub, accept => Accept,
-           frame => bg_frame:new(#{max_recv => maps:get(max_recv, Config), encoding => ReqEnc}),
+           frame => bg_frame:new(#{max_recv => maps:get(max_recv, Config), encoding => ReqEnc, flags => true}),
            pending => 0, withheld => 0, headers_sent => false, finished => false, trailers_md => [],
            alarms => [], acks_owed => 0, timer => Timer, t0 => T0, meta => Meta},
     {[{spawn, Pid, Shutdown}, {flow, ?INITIAL_FLOW}], St}.
@@ -120,8 +121,8 @@ data(_Sid, _IsFin, _Data, #{finished := true} = St) -> {[], St};
 data(_Sid, IsFin, Data, #{frame := F0, handler := Pid, ref := Ref, pending := P0, withheld := W0} = St) ->
     case bg_frame:push(Data, F0) of
         {ok, Msgs, F1} ->
-            [Pid ! {bgs, Ref, {msg, M}} || M <- Msgs],
-            P1 = P0 + lists:sum([byte_size(M) || M <- Msgs]),
+            [Pid ! {bgs, Ref, {msg, M, C}} || {C, M} <- Msgs],
+            P1 = P0 + lists:sum([byte_size(M) || {_, M} <- Msgs]),
             Size = byte_size(Data),
             {Flow, W1} = if
                              IsFin =:= fin; Size =:= 0 -> {[], W0};

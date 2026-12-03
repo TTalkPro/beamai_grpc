@@ -12,4 +12,4 @@ rebar3 插件：rebar3 compile 前编译 .proto，并生成 gRPC 服务 behaviou
 ```
 
 命令：`rebar3 protobuf compile [--force]`、`rebar3 protobuf clean`、`rebar3 protobuf descriptor [--output FILE]`。
-示例：[examples/helloworld](../../examples/helloworld)。
+示例：[examples/helloworld](../../examples/helloworld)、[examples/route_guide](../../examples/route_guide)。

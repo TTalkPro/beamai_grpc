@@ -1,0 +1,71 @@
+# gRPC 基准（M11-05）
+
+运行：`test/bench/run.sh [ours|grpcbox ...]`（环境变量 `DURATION`、`WARMUP`、`ROUNDS`）。ghz v0.120.0 在 docker 的
+golang:1.24 里编译，缓存在 `~/.cache/beamai_grpc-refs/bench-bin`。
+
+## 方法
+
+- 两边跑同一个 `grpc.testing.TestService`：本仓是 interop 的 `bgi_server`（`--compression=none`，不主动压缩），
+  grpcbox 是它自己仓库里的 interop 服务端（`interop/config/sys.config`，只改端口）。都是 h2c、本机回环。
+- 两个服务端同时起着，每个场景里交替压（先本仓后 grpcbox），一共 3 轮，每项 2 s 预热 + 10 s，取 rps 中位数那一轮。
+  .13 是共享机，这样做是为了让两边受到的负载干扰大致相同。
+- ghz 用 `--duration-stop=wait`（到时等进行中的调用结束，不算成失败）。
+- 本仓另外按进程类别统计 reductions：经 distributed Erlang 在压测开始和结束前 0.5 s 各取一次快照
+  （`test/bench/bgb_probe.erl`）。“连接进程”是 cowboy 的连接进程（HTTP/2、拆帧、组帧），“handler”是每个 RPC
+  的 handler 进程（解码、业务、编码）。
+
+## 结果（2026-12-03）
+
+i9-13900H 8 核，OTP 28，cowboy 2.21，grpcbox master 8a8de03（chatterbox）。负载从 15.0 涨到 15.4（1 分钟平均），
+**绝对数字只看量级**，三轮之间差到 2～3 倍。
+
+| 服务端 | 场景 | rps | p50 ms | p99 ms | 非 OK | 连接进程 % | handler % | 各轮 rps |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| ours | unary 空消息（c50，1 连接） | 4713 | 6.48 | 46.18 | 0 | 90.8 | 9.2 | 3616 / 8751 / 4713 |
+| grpcbox | 同上 | 7091 | 6.29 | 15.13 | 0 | | | 4935 / 7091 / 7728 |
+| ours | unary 空消息（c200，8 连接） | 12622 | 12.71 | 41.28 | 0 | 90.5 | 9.5 | 7672 / 28839 / 12622 |
+| grpcbox | 同上 | 10075 | 14.10 | 69.99 | 0 | | | 7376 / 26853 / 10075 |
+| ours | unary 1 KiB（c50，4 连接） | 14635 | 2.55 | 9.70 | 0 | 87.8 | 12.2 | 11048 / 16510 / 14635 |
+| grpcbox | 同上 | 11192 | 3.36 | 18.03 | 0 | | | 5429 / 16935 / 11192 |
+| ours | unary 256 KiB（c16，4 连接） | 2519 | 5.40 | 14.85 | 0 | 95.0 | 5.0 | 1907 / 3950 / 2519 |
+| grpcbox | 同上 | 255 | 57.30 | 147.82 | 0 | | | 240 / 255 / 340 |
+| ours | server streaming 100×1 KiB（c20，4 连接） | 1434 | 11.41 | 45.94 | 0 | 75.8 | 24.2 | 1234 / 1996 / 1434 |
+| grpcbox | 同上 | 725 | 22.67 | 99.68 | 0 | | | 568 / 725 / 1155 |
+| ours | bidi 10 来回×1 KiB（c20，4 连接） | 7262 | 2.32 | 6.70 | 0 | 75.8 | 24.2 | 4520 / 7262 / 9092 |
+| grpcbox | 同上 | 3394 | 4.89 | 19.87 | 0 | | | 3394 / 2751 / 4011 |
+
+（流式的 rps 是每秒完成的 RPC 数，每个 RPC 100 条或 10 来回消息。）
+
+## 观察
+
+1. **单连接小消息 unary 落后 grpcbox 约 1/3**，多连接时持平。瓶颈是连接进程：一个连接的全部 RPC 的 HTTP/2
+   处理都在这一个进程里，占九成 reductions；handler 进程只占一成。
+2. **大消息与流式领先 2～10 倍**。256 KiB 的差距主要不是编解码：grpcbox 的 interop 配置把 `initial_window_size`
+   定在 65535，每 64 KiB 就要等一次 WINDOW_UPDATE；cowboy 按已请求字节数动态放大窗口
+   （grpc-server.md §11），一次往返能推更多。这一项对 grpcbox 不完全公平，调大它的窗口后差距会缩小。
+3. **全程 0 个非 OK**。M11 之前 cowboy 的缺省防洪上限（每 10 s 10000 帧等）会在每秒几千次 unary 时回
+   GOAWAY ENHANCE_YOUR_CALM，ghz 看到大量 `unavailable`；放宽缺省值后消失（grpc-server.md §12）。
+
+### 连接进程的开销（eprof，单连接空消息 unary，3 s，约 12000 次 RPC）
+
+| 函数 | 时间占比 | 来源 |
+|---|---:|---|
+| `erts_internal:port_command/3` | 21.3% | socket 写：每个 RPC 4 次（响应头、DATA、trailers、窗口 / PING 等），未合并 |
+| `binary:match/2` | 12.7% | cowlib 校验每个响应头的名字和值（`cow_http`），每个 RPC 约 16 次 |
+| `lists:nth_1/2` | 3.4% | cow_hpack 的动态表是列表，按下标查 |
+| `maps:fold_1/4`、`maps:try_next/2` | 4.7% | cow_http2_machine 每次发送遍历全部流算连接缓冲大小 |
+| `cow_hpack:enc_huffman/2` | 2.3% | 响应头的 Huffman 编码 |
+| `string:lowercase_bin/3` | 1.5% | 本仓：`bg_headers` 解析 content-type、`bg_codec:lookup` 按子类型找编解码器 |
+| `bg_metadata:key_chars/1` | 1.2% | 本仓：逐字节校验 metadata 键 |
+| `erlang:spawn_link/3` + `bgs_stream:start/6` | 1.4% | 每个 RPC 起一个 handler 进程 |
+
+256 KiB unary 时多出来的是 `erlang:iolist_to_binary/1`（5.1%）与 `cow_iolists:split/3`（2.6%）：cowboy 把消息切成
+16 KiB 的 DATA 帧。
+
+大头在 cowboy / cowlib 里，本仓能直接改的约 3%。可做的（M12，按收益排）：
+
+- 响应头少给 cowlib 校验：content-type、`grpc-accept-encoding` 等固定值预先编码；metadata 校验与 cowlib 的
+  重复，只留一处；
+- `bg_codec:lookup/1`、`parse_content_type` 对常见值（`application/grpc`、`application/grpc+proto`）走快速路径；
+- unary 的响应头、消息、trailers 已经一次交给连接进程，但 cowboy 仍分几次写 socket，合并要改 cowboy；
+- hpack 动态表、连接缓冲大小的遍历是 cowlib 的实现，只能提给上游。

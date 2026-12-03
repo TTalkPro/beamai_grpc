@@ -74,3 +74,17 @@ finish_test() ->
     {ok, [], St2} = bg_frame:push(<<0, 0, 0, 0, 5, "ab">>, bg_frame:new()),
     ?assertMatch({error, #{status := internal}}, bg_frame:finish(St2)),
     ?assertEqual(ok, bg_frame:finish(bg_frame:new())).
+
+%% flags：给出每条消息的压缩标志（服务端用来实现 interop 的 expect_compressed）
+compressed_flags_test() ->
+    {ok, Z} = bg_frame:encode(<<"zipped">>, #{compress => <<"gzip">>}),
+    Bin = <<(frame(<<"plain">>))/binary, (iolist_to_binary(Z))/binary>>,
+    {ok, Msgs, _} = bg_frame:push(Bin, bg_frame:new(#{encoding => <<"gzip">>, flags => true})),
+    ?assertEqual([{false, <<"plain">>}, {true, <<"zipped">>}], Msgs),
+    %% 分块到达也一样
+    <<A:7/binary, B/binary>> = Bin,
+    {ok, M1, St} = bg_frame:push(A, bg_frame:new(#{encoding => <<"gzip">>, flags => true})),
+    {ok, M2, _} = bg_frame:push(B, St),
+    ?assertEqual(Msgs, M1 ++ M2),
+    %% 缺省不带标志
+    {ok, [<<"plain">>, <<"zipped">>], _} = bg_frame:push(Bin, bg_frame:new(#{encoding => <<"gzip">>})).

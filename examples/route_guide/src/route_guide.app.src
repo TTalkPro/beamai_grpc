@@ -1,0 +1,7 @@
+{application, route_guide, [
+    {description, "beamai_grpc example: route_guide server and client"},
+    {vsn, "0.1.0"},
+    {registered, []},
+    {applications, [kernel, stdlib, beamai_protobuf, beamai_grpc_server, beamai_grpc_client]},
+    {env, []}
+]}.

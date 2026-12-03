@@ -11,7 +11,7 @@
 实现模块没导出的方法：启动时打一条警告，调用时回 `unimplemented`。
 """.
 
--export([build/1, lookup/2]).
+-export([build/1, lookup/2, bhvr_of/1]).
 
 -export_type([entry/0, registry/0]).
 
@@ -36,6 +36,8 @@ build(Services) when is_map(Services) ->
 -spec lookup(binary(), registry()) -> {ok, entry()} | error.
 lookup(Path, Registry) -> maps:find(Path, Registry).
 
+-doc "实现模块 → `{PbModule, ServiceInfo}`（从它实现的生成 bhvr 取）。".
+-spec bhvr_of(module()) -> {module(), map()}.
 bhvr_of(Impl) ->
     {module, Impl} = code:ensure_loaded(Impl),
     Bhvrs = [B || {behaviour, Bs} <- Impl:module_info(attributes), B <- Bs]

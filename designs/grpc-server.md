@@ -127,7 +127,7 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 
 方案：
 1. **第一版**：把 `keepalive.min_recv_ping_interval_without_data` 映射到 cowboy 的 `max_received_frame_rate`，做粗略的保护；`max_connection_idle` 映射到 `idle_timeout`。在 README 里写明与 grpc-go 的差异。
-2. **M11 之后**：评估给 cowboy 加一个 `cowboy_http2` 连接级钩子，或者实现自己的连接进程，来补齐 ping strike 和 MAX_CONNECTION_AGE。cowboy 的 `cowboy_http2` 是 `-behaviour` 之外的普通模块，不能直接扩展。先做个原型，再决定是提 PR 给上游还是自己维护 fork。
+2. **M11 之后**：评估给 cowboy 加一个 `cowboy_http2` 连接级钩子，或者实现自己的连接进程，来补齐 ping strike 和 MAX_CONNECTION_AGE。cowboy 的 `cowboy_http2` 是 `-behaviour` 之外的普通模块，不能直接扩展。先做个原型，再决定是提 PR 给上游还是自己维护 fork。评估结论见 §12。
 
 ## 8. 优雅停机
 
@@ -151,7 +151,7 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 | cowboy 的 `{alarm, _, on/off}` 是内部事件 | 锁定 cowboy 版本；加回归测试（发送大量数据时确认 handler 被阻塞）；升级 cowboy 前先跑这个测试 |
 | 请求方向的 trailers cowboy 不支持 | gRPC 不使用，忽略 |
 | 服务端不能主动发 RST_STREAM CANCEL | 一律走 trailers，规范允许 |
-| 连接进程里做拆帧 | 大消息拆帧只是拼二进制，开销可接受；解码移到 handler 进程，基准见 M11 |
+| 连接进程里做拆帧 | 大消息拆帧只是拼二进制，开销可接受；解码移到 handler 进程，基准见 [bench-grpc.md](bench-grpc.md) |
 
 ## 11. M8 实现记录（2026-12-03）
 
@@ -183,4 +183,41 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 - keepalive 只映射了 `max_connection_idle`（见 tasks/M8 结果）；`idle_timeout` / `inactivity_timeout` 缺省不限。
 - 优雅停机：`ranch:suspend_listener` + `ranch:stop_listener`；连接的 `shutdown`（ranch）与 cowboy 的
   `goaway_complete_timeout` 都设成 `shutdown_timeout`。到时仍未结束的连接被关闭，客户端看到 `unavailable`。
-- 内置服务（§9）在 M11。
+- 内置服务（§9）在 M11，见 §12。
+
+## 12. M11 实现记录（2026-12-03）
+
+**内置服务（§9）**：
+
+- `health => true` / `reflection => true`，缺省都关。内置服务和用户服务一样走注册表，`list_services` 里也有它们。
+  proto 取自 grpc-proto（`beamai_protobuf/priv/proto/grpc/`，附 `LICENSE-grpc-proto`），由 `scripts/bootstrap.sh`
+  生成进 `beamai_grpc_server/src`（`grpc_health_v1_health_pb` 等），不要手改。
+- health 的状态表是 `beamai_grpc_health` 拥有的 ets（这个 gen_server 在 `beamai_grpc_server` 应用的监督树里），
+  Watch 订阅用 monitor 清理。`stop/1` 先置 NOT_SERVING 并让 Watch 流以 `unavailable` 结束，再停监听，
+  不拖住优雅停机；`child_spec/2` 起监听后再设初始状态（包了一层 `start_listener/3`）。
+- reflection 的数据来自 `bpb_descriptor`，覆盖已加载的全部生成模块，不只本 server 的服务。返回文件时请求的
+  文件在前且总是发，同一个流上发过的依赖不再发（与 grpc-go 一致，§9 的“可配置”没有做）。
+- 验收：`bgs_builtin_SUITE`（13 例）；`scripts/check-grpcurl.sh` 用 grpcurl v1.9.3（docker）跑 list、describe、
+  JSON 调用、health Check。
+
+**其他改动**：
+
+- `bg_codec:pb_for/2`：消息类型不在服务所在的 pb 模块里（import 进来的类型）时按 `bpb_registry` 找，结果缓存在
+  `persistent_term`。原来回 `unknown_message`。
+- 拆帧带出压缩标志（`bg_frame` 选项 `flags`），handler 可以用 `bgs_ctx:request_compressed/1`、
+  `bgs_stream_ref:last_compressed/1` 查（interop 的 `expect_compressed` 要用）。
+- 防洪缺省值：cowboy 的 `max_received_frame_rate`（每 10 s 10000 帧）、`max_reset_stream_rate`、
+  `max_cancel_stream_rate` 在每秒几千次 unary 时就会触发，回 GOAWAY ENHANCE_YOUR_CALM 把正常客户端踢掉。
+  改成每秒 100000 帧、200 次 RST_STREAM、1000 次取消；`http2_opts` 可覆盖。
+- 互通：`test/interop/run.sh self | go-client | go-server`，与 grpc-go v1.72.0 双向 48 项通过、6 项有理由跳过
+  （grpc-go 的 interop client 没有 client_compressed_* 四个用例；grpc-go 的 server 不检查 `expect_compressed`）。
+
+**§7 第 2 点评估（M11-06）**：
+
+| 项 | 结论 |
+|---|---|
+| MAX_CONNECTION_AGE | **不需要改 cowboy**。`sys:terminate(ConnPid, Reason, T)` 让 cowboy 的连接进程走 `initiate_closing`，与停机时一样发 GOAWAY、等进行中的流结束（实测：GOAWAY 后已开的双向流照常收发，新调用走新连接，旧连接在流结束后退出）。实现：每个 server 一个进程，定期 `ranch:procs(Ref, connections)`，记下首次看到的时间，到期（加 ±10% 抖动）后在单独的进程里 `sys:terminate`；`MAX_CONNECTION_AGE_GRACE` 到期仍未退出就 `exit(Pid, kill)`。精度是扫描间隔（取 age 的 1/10，最少 1 s）。工作量小，排进 M12。 |
+| MAX_CONNECTION_IDLE | 已有，映射到 cowboy 的 `idle_timeout`（M8）。 |
+| 服务端主动 PING | cowboy 没有。死连接用 TCP keepalive（ranch `socket_opts` 里 `{keepalive, true}`）兜底；HTTP/2 层的 PING 要改 cowboy。 |
+| ping strike（PING 太频繁回 ENHANCE_YOUR_CALM） | cowboy 在连接进程里直接回 PING ACK，没有回调，只能靠 `max_received_frame_rate` 粗略限制。精确实现要给 cowboy 加选项（例如按 PING 计数的速率上限），等于改上游。暂不做；需要时先给 cowboy 提 issue。 |
+| 自己写连接进程 | 不值得：要重做 cowboy_http2 的流量控制、设置协商、优雅关闭，只为了 ping strike。 |

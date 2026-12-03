@@ -45,3 +45,15 @@ errors_test() ->
     ?assertMatch({error, #{status := internal}}, bg_codec:encode(bg_codec_proto, #{code => <<"x">>},
                                                                   #{type => ?T, pb_module => google_rpc_status_pb})),
     ?assertMatch({error, #{status := internal}}, bg_codec:decode(bg_codec_proto, <<>>, #{type => 'no.such.Type'})).
+
+%% 方法的 pb_module 是服务所在文件的模块，消息类型可能定义在它 import 的文件里
+pb_for_test() ->
+    ?assertEqual(google_rpc_status_pb, bg_codec:pb_for(google_rpc_status_pb, ?T)),
+    ?assertEqual(google_protobuf_any_pb, bg_codec:pb_for(google_rpc_status_pb, 'google.protobuf.Any')),
+    Any = #{type_url => <<"x/y">>, value => <<1, 2>>},
+    Ctx = #{type => 'google.protobuf.Any', pb_module => google_rpc_status_pb},
+    {ok, Bin} = bg_codec:encode(bg_codec_proto, Any, Ctx),
+    ?assertEqual({ok, Any}, bg_codec:decode(bg_codec_proto, iolist_to_binary(Bin), Ctx)),
+    {ok, Json} = bg_codec:encode(bg_codec_json, Any#{type_url => <<"type.googleapis.com/google.protobuf.Empty">>,
+                                                      value => <<>>}, Ctx),
+    ?assertMatch({ok, #{type_url := _}}, bg_codec:decode(bg_codec_json, iolist_to_binary(Json), Ctx)).

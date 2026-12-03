@@ -5,15 +5,15 @@ metadata、方法信息；unary 时设置响应头 / trailers 的 metadata 和�
 `{ok, Resp, Ctx}` 带回）。流式调用的响应头 / trailers 用 `bgs_stream_ref`。
 """.
 
--export([deadline/1, remaining/1, metadata/1, peer/1, cert/1, method/1, server/1, user_agent/1,
+-export([deadline/1, remaining/1, metadata/1, peer/1, cert/1, method/1, server/1, services/1, user_agent/1,
          set_headers/2, headers/1, set_trailers/2, trailers/1,
-         set_compression/2, compression/1, cancelled/1]).
+         set_compression/2, compression/1, cancelled/1, request_compressed/1]).
 
 -export_type([t/0]).
 
 -opaque t() :: #{deadline := beamai_grpc:deadline(), metadata := beamai_grpc:metadata(),
                  peer := {inet:ip_address(), inet:port_number()}, cert := binary() | undefined,
-                 method := beamai_grpc:method_info(), server := atom(),
+                 method := beamai_grpc:method_info(), server := atom(), services := [binary()],
                  user_agent := binary() | undefined,
                  resp_headers := beamai_grpc:metadata(), resp_trailers := beamai_grpc:metadata(),
                  compression := binary(), accept := [binary()], ref := reference()}.
@@ -41,6 +41,14 @@ method(#{method := M}) -> M.
 
 -spec server(t()) -> atom().
 server(#{server := S}) -> S.
+
+-doc "（最近一条）请求消息在线上是否压缩过；unary 就是那唯一一条。".
+-spec request_compressed(t()) -> boolean().
+request_compressed(#{ref := Ref}) -> get({bgs_compressed, Ref}) =:= true.
+
+-doc "这个 server 注册的全部服务名（排好序）。".
+-spec services(t()) -> [binary()].
+services(#{services := S}) -> S.
 
 -spec user_agent(t()) -> binary() | undefined.
 user_agent(#{user_agent := U}) -> U.

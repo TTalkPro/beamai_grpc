@@ -173,7 +173,18 @@ channel 空闲、service config / 重试、透明重试在 M10。
     才看得到；空闲连接上的 GOAWAY 要等连接断开才知道，too_many_pings 在那种情况下发现不了；
   - gun 在没有剩余流时收到 GOAWAY 会立刻断开，subchannel 的 `gun_down` 可能比调用方的报告先到：
     subchannel 记住最近的连接，按它记 too_many_pings（每个连接最多翻倍一次）。
-  - 要彻底解决需要 gun 提供 GOAWAY 通知（例如 `{gun_notify, Pid, goaway, ...}`），可以给上游提补丁。
+  - 根治要靠 gun 提供 GOAWAY 通知。`patches/gun-2.8.0-notify-goaway.patch` 是对 gun 2.8.0 的补丁：新的
+    http2 选项 `notify_goaway`（照 `notify_settings_changed` 的做法，缺省关），收到 GOAWAY 时给 owner 发
+    `{gun_notify, ConnPid, goaway, #{last_stream_id, error_code, debug_data}}`。**仓主定（2026-12-03）：
+    本仓不带补丁版 gun（不 fork、不放进仓库），也先不提上游 PR，等上游发版。**
+  - subchannel 已经支持这个通知：启动时用 `gun_http2:check_options(#{notify_goaway => true})` 探测，
+    gun 认这个选项才打开（不认的 gun 给了会让 `gun:open` 报 options 错误）。打开后：收到通知就回
+    idle，空闲连接上的 GOAWAY 也能发现；too_many_pings 按 A8 要求 `enhance_your_calm` 且 debug data 是
+    `too_many_pings`；流上的报告只用来在通知到达之前不再选这个连接。`bgc_subchannel:info/1` 的
+    `goaway_notify` 给出当前是哪种方式。
+  - 用补丁版验证过（把补丁打在 `_checkouts/gun`，gun 的 hex 包没有 `src/gun.app.src`，要从
+    `ebin/gun.app` 复制一份）：`bgc_conn_SUITE` 32 个全过；没有补丁时 `too_many_pings_idle` 跳过、其余照常。
+    gun 上游支持后若选项名或消息格式不同，改 `bgc_subchannel` 的探测和 `gun_notify` 那一条即可。
 - gun 本地的并发上限（`{stream_error, too_many_streams, _}`）不重试，按 unavailable 结束。
 
 **与 §2–§6 的出入**：
@@ -211,3 +222,18 @@ channel 空闲、service config / 重试、透明重试在 M10。
 - 选到的连接恰好已退出时 `monitor` 立刻 `DOWN noproc`：请求没离开本机，改为透明重试；
 - 进入 transient_failure 时的重新解析会把解析失败的短退避定时器换成 30 s 的最小间隔定时器；
 - 上面说的 GOAWAY 与 `gun_down` 的先后。
+
+## 11. M11 评估：精确的发送背压（2026-12-03）
+
+现状（§9）：每交给 gun `send_buffer` 字节用 `gun:stream_info/2` 同步一次，只保证 gun 的邮箱不堆积；对端不读时
+数据在 `cow_http2_machine` 的发送队列里排队，没有上限。
+
+| 候选 | 结论 |
+|---|---|
+| gun `event_handler` 统计 DATA 帧 | **不可行**。gun_event 没有“DATA 已写出 socket”的事件（只有 `request_start` / `request_headers` / `request_end` 等，`request_end` 在带 fin 的数据交给 machine 时就触发，不管是否排队）；event handler 在 gun 进程里运行，拿到的也只是“交给 gun”的时刻。 |
+| gun 补丁：`stream_info` 带上 `cow_http2_machine:get_stream_local_buffer_size/2` | 可行，改动约 10 行（`gun_http2:stream_info/2` 加一个键）。`bgc_call` 的同步点据此判断：本地缓冲超过阈值就等 `{gun_data, ...}`/重查，不再只看邮箱。与 `notify_goaway` 一样按运行时探测自动启用。 |
+| gun 补丁：缓冲降到阈值以下时通知 owner | 最精确，但改动大（要在 gun_http2 的发送路径里加水位判断与消息），不建议。 |
+| 不改：保持近似 | 当前行为：调用方最多比对端多推 `send_buffer` 加 HTTP/2 窗口（缺省 64 KiB，连接级由对端决定）之外的、在 machine 队列里的数据。服务端不读时这部分会增长。 |
+
+决定：与 GOAWAY 通知（§10）同样处理——不 fork gun、不随仓库带修改过的 gun、不提上游 PR。保持近似方案；
+`stream_info` 的补丁思路记在这里，gun 以后提供本地缓冲信息时再接上（M12）。

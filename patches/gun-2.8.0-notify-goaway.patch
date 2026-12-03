@@ -1,0 +1,64 @@
+gun 2.8.0: report GOAWAY to the connection owner.
+
+New HTTP/2 option `notify_goaway` (default false, same style as
+`notify_settings_changed`). When enabled, every GOAWAY frame received makes gun
+send the owner
+
+    {gun_notify, ConnPid, goaway, #{last_stream_id => non_neg_integer(),
+                                    error_code => atom(),
+                                    debug_data => binary()}}
+
+before the streams above last_stream_id are failed. Without it the owner cannot
+see GOAWAY on a connection with no affected streams, nor the debug data
+(gRFC A8 needs "too_many_pings").
+
+Apply in the gun source root: patch -p1 < gun-2.8.0-notify-goaway.patch
+(beamai_grpc does not ship a patched gun; see designs/grpc-client.md §10.)
+
+diff --git a/src/gun.erl b/src/gun.erl
+index f1ea344..a2b6362 100644
+--- a/src/gun.erl
++++ b/src/gun.erl
+@@ -239,6 +239,7 @@
+ 	keepalive => timeout(),
+ 	keepalive_tolerance => non_neg_integer(),
+ 	notify_settings_changed => boolean(),
++	notify_goaway => boolean(),
+ 
+ 	%% Options copied from cow_http2_machine.
+ 	connection_window_margin_size => 0..16#7fffffff,
+diff --git a/src/gun_http2.erl b/src/gun_http2.erl
+index d387db8..4dae87f 100644
+--- a/src/gun_http2.erl
++++ b/src/gun_http2.erl
+@@ -158,6 +158,8 @@ do_check_options([{keepalive_tolerance, K}|Opts]) when is_integer(K), K >= 0 ->
+ 	do_check_options(Opts);
+ do_check_options([{notify_settings_changed, B}|Opts]) when is_boolean(B) ->
+ 	do_check_options(Opts);
++do_check_options([{notify_goaway, B}|Opts]) when is_boolean(B) ->
++	do_check_options(Opts);
+ do_check_options([Opt={Name, _}|Opts]) ->
+ 	%% We blindly accept all cow_http2_machine options.
+ 	HTTP2MachineOpts = [
+@@ -948,8 +950,19 @@ update_window(State0=#http2_state{socket=Socket, transport=Transport,
+ %% We may have to cancel streams even if we receive multiple
+ %% GOAWAY frames as the LastStreamID value may be lower than
+ %% the one previously received.
+-goaway(State0=#http2_state{socket=Socket, transport=Transport, http2_machine=HTTP2Machine,
+-		status=Status, streams=Streams0, stream_refs=Refs}, {goaway, LastStreamID, Reason, _}) ->
++goaway(State0=#http2_state{reply_to=ReplyTo, opts=Opts, socket=Socket, transport=Transport,
++		http2_machine=HTTP2Machine, status=Status, streams=Streams0, stream_refs=Refs},
++		{goaway, LastStreamID, Reason, DebugData}) ->
++	_ = case Opts of
++		#{notify_goaway := true} ->
++			gun:reply(ReplyTo, {gun_notify, self(), goaway, #{
++				last_stream_id => LastStreamID,
++				error_code => Reason,
++				debug_data => DebugData
++			}});
++		_ ->
++			ok
++	end,
+ 	{Streams, RemovedRefs} = goaway_streams(State0, maps:to_list(Streams0), LastStreamID,
+ 		{goaway, Reason, 'The connection is going away.'}, [], []),
+ 	State = State0#http2_state{

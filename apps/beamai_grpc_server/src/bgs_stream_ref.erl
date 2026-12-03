@@ -14,7 +14,7 @@
 压缩算法要在第一条消息（或 `send_headers/2`）之前用 `set_compression/2` 定下，之后改无效。
 """.
 
--export([recv/1, recv/2, send/2, send/3, send_headers/2, set_trailers/2, ctx/1,
+-export([recv/1, recv/2, last_compressed/1, send/2, send/3, send_headers/2, set_trailers/2, ctx/1,
          set_compression/2, add_hooks/2]).
 -export([new/2]).
 
@@ -47,7 +47,8 @@ recv(#{ref := Ref} = S, Timeout) ->
 
 do_recv(#{ref := Ref, codec := Codec, in := In, on_recv := Hooks} = S, Timeout) ->
     receive
-        {bgs, Ref, {msg, Bin}} ->
+        {bgs, Ref, {msg, Bin, Compressed}} ->
+            put({bgs_compressed, Ref}, Compressed),
             cmd(S, {ack, byte_size(Bin)}),
             case bg_codec:decode(Codec, Bin, In) of
                 {ok, Msg} -> {ok, lists:foldl(fun(H, M) -> H(M) end, Msg, Hooks), S};
@@ -62,6 +63,10 @@ do_recv(#{ref := Ref, codec := Codec, in := In, on_recv := Hooks} = S, Timeout) 
     after Timeout ->
         {error, timeout}
     end.
+
+-doc "上一条 `recv` 到的消息在线上是否压缩过（压缩标志为 1）。".
+-spec last_compressed(t()) -> boolean().
+last_compressed(#{ctx := Ctx}) -> bgs_ctx:request_compressed(Ctx).
 
 -spec send(t(), term()) -> ok | {error, cancelled | beamai_grpc:grpc_error()}.
 send(S, Msg) -> send(S, Msg, #{}).

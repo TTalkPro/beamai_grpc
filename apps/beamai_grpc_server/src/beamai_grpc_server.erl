@@ -28,10 +28,22 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | `shutdown_timeout` | `30000` | 优雅停机时等进行中 RPC 的上限 |
 | `handler_shutdown` | `5000` | 流结束后 cowboy 清理 handler 进程的超时 |
 | `auth` | — | `fun(Peer, Headers) -> ok \| {error, grpc_error()}`，在连接进程里调用 |
-| `http2_opts` | `#{}` | 原样交给 cowboy（窗口大小等） |
+| `http2_opts` | `#{}` | 原样交给 cowboy（窗口大小等），覆盖下面的防洪缺省值 |
+| `health` | `false` | 注册 `grpc.health.v1.Health`，状态见 `beamai_grpc_health` |
+| `reflection` | `false` | 注册 `grpc.reflection.v1` 与 `v1alpha` 的 `ServerReflection`（`bgs_reflection`） |
+
+cowboy 的 HTTP/2 防洪限制按 gRPC 的流量调高了缺省值（cowboy 原来的值在几千 rps 的 unary 下就会触发，
+回 GOAWAY ENHANCE_YOUR_CALM 把正常客户端踢掉）：`max_received_frame_rate` 每秒 100000 帧（cowboy 缺省
+10 秒 10000）、`max_reset_stream_rate` 每秒 200 次服务端 RST_STREAM（缺省 10 秒 10 次；服务端在请求方向没
+结束时结束流也会发）、`max_cancel_stream_rate` 每秒 1000 次客户端取消（缺省 10 秒 500 次，deadline 到期
+的取消在 gRPC 里很常见）。仍能挡住每秒百万级的洪水（CVE-2019-9512/9514/9515/9518、CVE-2023-44487）。
+
+`health => true` 时 `start/2`（或 `child_spec/2` 的监听启动时）把整个 server 和每个服务置为 serving，
+`stop/1` 先全部置为 not_serving 再停。
 """.
 
 -export([start/2, stop/1, child_spec/2, port/1]).
+-export([start_listener/3]).
 
 -type opts() :: #{services := [module()] | #{binary() => map()}, atom() => term()}.
 -export_type([opts/0]).
@@ -40,10 +52,12 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 -spec start(atom(), opts()) -> {ok, pid()} | {error, term()}.
 start(Name, Opts) ->
     {Transport, TransOpts, ProtoOpts} = listener_args(Name, Opts),
-    case Transport of
-        tcp -> cowboy:start_clear(ref(Name), TransOpts, ProtoOpts);
-        tls -> cowboy:start_tls(ref(Name), TransOpts, ProtoOpts)
-    end.
+    Res = case Transport of
+              tcp -> cowboy:start_clear(ref(Name), TransOpts, ProtoOpts);
+              tls -> cowboy:start_tls(ref(Name), TransOpts, ProtoOpts)
+          end,
+    _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
+    Res.
 
 -doc """
 优雅停机（§8）：不再接受新连接，对每个连接发 GOAWAY，等进行中的 RPC 结束，最多
@@ -52,12 +66,16 @@ start(Name, Opts) ->
 -spec stop(atom()) -> ok | {error, not_found}.
 stop(Name) ->
     %% 不存在的监听 ranch:suspend_listener 抛 badarg（不是返回 {error, not_found}）
-    try ranch:suspend_listener(ref(Name)) of
-        ok -> ranch:stop_listener(ref(Name));
-        {error, not_found} -> {error, not_found}
-    catch
-        error:badarg -> {error, not_found}
-    end.
+    Health = health_enabled(Name),
+    _ = Health andalso beamai_grpc_health:shutdown(Name),
+    Res = try ranch:suspend_listener(ref(Name)) of
+              ok -> ranch:stop_listener(ref(Name));
+              {error, not_found} -> {error, not_found}
+          catch
+              error:badarg -> {error, not_found}
+          end,
+    _ = Health andalso beamai_grpc_health:clear(Name),
+    Res.
 
 -doc "嵌进宿主自己的监督树。".
 -spec child_spec(atom(), opts()) -> supervisor:child_spec().
@@ -69,7 +87,27 @@ child_spec(Name, Opts) ->
                      tcp -> TransOpts;
                      tls -> add_alpn(TransOpts)
                  end,
-    ranch:child_spec(ref(Name), Mod, TransOpts1, Proto, ProtoOpts).
+    #{start := MFA} = Spec = ranch:child_spec(ref(Name), Mod, TransOpts1, Proto, ProtoOpts),
+    %% 监听起来之后要设 health 的初始状态：包一层启动函数（child_spec 本身没有副作用）
+    Spec#{start := {?MODULE, start_listener, [Name, ProtoOpts, MFA]}}.
+
+-doc false.
+start_listener(Name, ProtoOpts, {M, F, A}) ->
+    Res = apply(M, F, A),
+    _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
+    Res.
+
+health_init(Name, #{beamai_grpc_server := #{health := true, services := Svcs}}) ->
+    beamai_grpc_health:init_server(Name, Svcs);
+health_init(_Name, _) -> ok.
+
+health_enabled(Name) ->
+    try ranch:get_protocol_options(ref(Name)) of
+        #{beamai_grpc_server := #{health := H}} -> H;
+        _ -> false
+    catch
+        _:_ -> false
+    end.
 
 -doc "实际监听的端口（`port => 0` 时用）。".
 -spec port(atom()) -> inet:port_number().
@@ -79,7 +117,8 @@ ref(Name) -> {beamai_grpc_server, Name}.
 
 listener_args(Name, Opts) ->
     Transport = maps:get(transport, Opts, tcp),
-    Registry = bgs_registry:build(maps:get(services, Opts)),
+    Health = maps:get(health, Opts, false),
+    Registry = bgs_registry:build(builtin_services(Opts, Health)),
     Shutdown = maps:get(shutdown_timeout, Opts, 30000),
     Sock = [{port, maps:get(port, Opts, 50051)}]
         ++ case maps:get(ip, Opts, any) of any -> []; Ip -> [{ip, Ip}] end
@@ -88,6 +127,8 @@ listener_args(Name, Opts) ->
     Keepalive = maps:get(keepalive, Opts, #{}),
     Config = #{name => Name,
                registry => Registry,
+               services => lists:usort([S || _ := #{service := S} <- Registry]),
+               health => Health,
                unary_interceptors => maps:get(unary_interceptors, Opts, []),
                stream_interceptors => maps:get(stream_interceptors, Opts, []),
                max_recv => maps:get(max_recv_message_size, Opts, bg_frame:default_max_recv()),
@@ -103,9 +144,33 @@ listener_args(Name, Opts) ->
                     %% gRPC 的流可以长时间安静（bidi），连接空闲不该被 cowboy 的缺省 60 s 关掉
                     idle_timeout => maps:get(max_connection_idle, Keepalive, infinity),
                     inactivity_timeout => infinity,
+                    %% 防洪限制按 gRPC 调高（见 moduledoc）
+                    max_received_frame_rate => {100000, 1000},
+                    max_reset_stream_rate => {200, 1000},
+                    max_cancel_stream_rate => {1000, 1000},
                     goaway_complete_timeout => Shutdown},
                   maps:get(http2_opts, Opts, #{})),
     {Transport, TransOpts, ProtoOpts#{beamai_grpc_server => Config}}.
+
+%% health / reflection 加进服务表（两种写法统一成 map）
+builtin_services(Opts, Health) ->
+    Services = case maps:get(services, Opts) of
+                   L when is_list(L) -> maps:from_list([{Svc, #{module => M, pb => Pb}}
+                                                        || M <- L, {Pb, #{name := Svc}} <- [bgs_registry:bhvr_of(M)]]);
+                   M -> M
+               end,
+    H = case Health of
+            true -> #{<<"grpc.health.v1.Health">> => #{module => beamai_grpc_health, pb => grpc_health_v1_health_pb}};
+            false -> #{}
+        end,
+    R = case maps:get(reflection, Opts, false) of
+            true -> #{<<"grpc.reflection.v1.ServerReflection">> =>
+                          #{module => bgs_reflection, pb => grpc_reflection_v1_reflection_pb},
+                      <<"grpc.reflection.v1alpha.ServerReflection">> =>
+                          #{module => bgs_reflection, pb => grpc_reflection_v1alpha_reflection_pb}};
+            false -> #{}
+        end,
+    maps:merge(maps:merge(H, R), Services).
 
 add_alpn(#{socket_opts := S} = T) ->
     T#{socket_opts := [{alpn_preferred_protocols, [<<"h2">>]}, {next_protocols_advertised, [<<"h2">>]} | S]}.

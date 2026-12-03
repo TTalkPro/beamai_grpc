@@ -21,7 +21,7 @@ Length-Prefixed-Message（PROTOCOL-HTTP2.md）：`Compressed-Flag(1) Message-Len
 -define(DEFAULT_MAX_RECV, 4194304).
 -define(MAX_LEN, 4294967295).
 
--opaque state() :: #{max := non_neg_integer() | infinity, encoding := binary(),
+-opaque state() :: #{max := non_neg_integer() | infinity, encoding := binary(), flags := boolean(),
                      buf := binary(), need := undefined | {0 | 1, non_neg_integer()},
                      acc := [binary()], got := non_neg_integer()}.
 
@@ -32,15 +32,20 @@ default_max_recv() -> ?DEFAULT_MAX_RECV.
 -spec new() -> state().
 new() -> new(#{}).
 
--doc "`max_recv`（缺省 4 MiB，可为 `infinity`）、`encoding`（本流的 `grpc-encoding`，缺省 identity）。".
--spec new(#{max_recv => non_neg_integer() | infinity, encoding => binary()}) -> state().
+-doc """
+`max_recv`（缺省 4 MiB，可为 `infinity`）、`encoding`（本流的 `grpc-encoding`，缺省 identity）、
+`flags`（缺省 false；true 时 `push/2` 给出 `{Compressed, Msg}`，Compressed 是这条消息的压缩标志）。
+""".
+-spec new(#{max_recv => non_neg_integer() | infinity, encoding => binary(), flags => boolean()}) -> state().
 new(Opts) ->
     #{max => maps:get(max_recv, Opts, ?DEFAULT_MAX_RECV),
       encoding => maps:get(encoding, Opts, <<"identity">>),
+      flags => maps:get(flags, Opts, false),
       buf => <<>>, need => undefined, acc => [], got => 0}.
 
--doc "喂入一段字节，返回凑齐的完整消息（已解压）。".
--spec push(binary(), state()) -> {ok, [binary()], state()} | {error, beamai_grpc:grpc_error()}.
+-doc "喂入一段字节，返回凑齐的完整消息（已解压；`flags` 时是 `{Compressed, Msg}`）。".
+-spec push(binary(), state()) ->
+    {ok, [binary() | {boolean(), binary()}], state()} | {error, beamai_grpc:grpc_error()}.
 push(Data, #{need := undefined, buf := Buf} = St) ->
     parse(<<Buf/binary, Data/binary>>, St#{buf := <<>>}, []);
 push(Data, #{need := {Flag, Len}, acc := Acc, got := Got} = St) ->
@@ -74,10 +79,17 @@ parse(<<Flag, Len:32, Rest/binary>>, St, Out) ->
 parse(Partial, St, Out) ->
     {ok, lists:reverse(Out), St#{buf := Partial}}.
 
-message(0, Payload, _St) -> {ok, Payload};
-message(1, _Payload, #{encoding := <<"identity">>}) ->
+message(Flag, Payload, #{flags := true} = St) ->
+    case message1(Flag, Payload, St) of
+        {ok, Msg} -> {ok, {Flag =:= 1, Msg}};
+        Err -> Err
+    end;
+message(Flag, Payload, St) -> message1(Flag, Payload, St).
+
+message1(0, Payload, _St) -> {ok, Payload};
+message1(1, _Payload, #{encoding := <<"identity">>}) ->
     {error, internal("compressed flag set but no grpc-encoding was negotiated")};
-message(1, Payload, #{encoding := Enc, max := Max}) ->
+message1(1, Payload, #{encoding := Enc, max := Max}) ->
     case bg_compress:decompress(Enc, Payload, Max) of
         {ok, Msg} -> {ok, Msg};
         {error, too_large} ->

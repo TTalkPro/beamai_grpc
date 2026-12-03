@@ -10,7 +10,7 @@ behaviour，在 server / channel 的配置里列出即可（`lookup/2` 的第二
 没有时经 `beamai_protobuf` 的注册表查找。
 """.
 
--export([lookup/1, lookup/2, builtin/0, encode/3, decode/3]).
+-export([lookup/1, lookup/2, builtin/0, encode/3, decode/3, pb_for/2]).
 
 -export_type([ctx/0]).
 
@@ -55,3 +55,26 @@ wrap(F, What) ->
 
 internal(What, Why) ->
     #{status => internal, message => iolist_to_binary(io_lib:format("~ts: ~0tp", [What, Why]))}.
+
+-doc """
+方法元数据里的 `pb_module` 是定义服务的那个文件的模块；请求 / 响应类型可能定义在它 import 的
+文件里（例如 grpc.testing.TestService 的消息在 messages.proto）。给出真正定义 Type 的模块：
+PbModule 自己有就用它，否则按 `bpb_registry` 找；结果缓存在 persistent_term（每个组合只算一次）。
+""".
+-spec pb_for(module(), atom()) -> module().
+pb_for(Pb, Type) ->
+    Key = {?MODULE, Pb, Type},
+    case persistent_term:get(Key, undefined) of
+        undefined ->
+            M = case lists:member(Type, Pb:message_names()) of
+                    true -> Pb;
+                    false ->
+                        case bpb_registry:lookup(Type) of
+                            {ok, Def} -> Def;
+                            error -> Pb
+                        end
+                end,
+            persistent_term:put(Key, M),
+            M;
+        M -> M
+    end.

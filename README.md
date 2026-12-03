@@ -20,6 +20,10 @@ Erlang/OTP 上的 gRPC 实现，包含自己的 Protocol Buffers 编译器。
 
 设计稿在 [designs/](designs/00-overview.md)，任务在 [tasks/](tasks/README.md)。
 
+示例：[examples/helloworld](examples/helloworld)（生成代码）、[examples/route_guide](examples/route_guide)（四种调用的
+服务端与客户端）。从 grpcbox 迁移见 [docs/grpcbox-migration.md](docs/grpcbox-migration.md)。互通（grpc-go）与基准：
+`test/interop/run.sh`、`test/bench/run.sh`，结果见 [designs/bench-grpc.md](designs/bench-grpc.md)。
+
 ## 开发
 
 ```sh

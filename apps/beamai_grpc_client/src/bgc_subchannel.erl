@@ -9,10 +9,14 @@
 - 每次状态变化给 channel 发 `{bgc_subchannel, self(), State, Info}`：`ready` 时 Info 是
   `{GunPid, Counter}`（Counter 是进行中调用数的 `counters`，调用方增减），`transient_failure` 时是
   失败原因。对 `connect/1` 总是回报一次当前状态；
-- **GOAWAY**：gun 不把 GOAWAY 告诉连接的 owner，只在流上报错（last-stream-id 之后的流
+- **GOAWAY**：gun 2.8.0 不把 GOAWAY 告诉连接的 owner，只在流上报错（last-stream-id 之后的流
   `{goaway, Code, _}`，之后新开的流 `closing`）。调用方看到时调 `goaway/3`：这里丢开这个连接
   （不关，让 gun 把进行中的流做完再自己退出）回 `idle`；Code 是 `enhance_your_calm` 时按
-  too_many_pings 处理（gun 不给 debug data，只能按错误码判断）；
+  too_many_pings 处理（拿不到 debug data，只能按错误码判断）。
+  gun 支持 http2 选项 `notify_goaway` 时（`patches/gun-2.8.0-notify-goaway.patch`，等上游；运行时用
+  `gun_http2:check_options/1` 探测）打开它：收到 `{gun_notify, Conn, goaway, #{error_code, debug_data}}`
+  就回 `idle`，空闲连接上的 GOAWAY 也能发现，too_many_pings 按 A8 看 debug data，流上的报告只用来
+  在通知到达之前不再选这个连接；
 - **keepalive（A8）**：`keepalive => #{time, timeout, permit_without_calls}`。连上后每 `time` 毫秒
   检查一次，有进行中的调用（或 `permit_without_calls`）就 `gun:ping/1`，`timeout`（缺省 20 s）内没有
   ping_ack 就关连接；too_many_pings 时 `time` 翻倍。`time` 不小于 10 s（`min_time` 可调，测试用）。
@@ -37,8 +41,8 @@ connect(Pid) -> gen_statem:cast(Pid, connect).
 disconnect(Pid) -> gen_statem:cast(Pid, disconnect).
 
 -doc """
-调用方看到这个连接在关（GOAWAY）；Code 是 GOAWAY 的错误码（不知道时 `undefined`）。同步：返回时
-channel 已收到状态变化的通知。
+调用方在流上看到这个连接在关（GOAWAY）；Code 是 GOAWAY 的错误码（`closing` 时 `undefined`）。同步：
+返回时 channel 已收到状态变化的通知，之后的选择不会再选到这个连接。
 """.
 -spec goaway(pid(), pid(), atom()) -> ok.
 goaway(Pid, Conn, Code) ->
@@ -49,7 +53,7 @@ goaway(Pid, Conn, Code) ->
 -spec state(pid()) -> state().
 state(Pid) -> gen_statem:call(Pid, state).
 
--doc "调试 / 测试用：状态、地址、当前 keepalive 间隔。".
+-doc "调试 / 测试用：状态、地址、当前 keepalive 间隔、gun 是否支持 GOAWAY 通知。".
 -spec info(pid()) -> map().
 info(Pid) -> gen_statem:call(Pid, info).
 
@@ -69,12 +73,13 @@ init({Channel, Addr, Opts}) ->
                  backoff => bgc_backoff:new(maps:get(backoff, Opts, #{})), retry_at => undefined,
                  ka_time => KaTime, ka_timeout => maps:get(timeout, Ka, 20000),
                  ka_permit => maps:get(permit_without_calls, Ka, false), ping => undefined,
-                 last_conn => undefined, penalized => undefined}}.
+                 notify => notify_goaway(), last_conn => undefined, penalized => undefined}}.
 
 handle_event({call, From}, state, St, _D) ->
     {keep_state_and_data, [{reply, From, St}]};
 handle_event({call, From}, info, St, #{addr := A, ka_time := K}) ->
-    {keep_state_and_data, [{reply, From, #{state => St, address => A, keepalive_time => K}}]};
+    {keep_state_and_data, [{reply, From, #{state => St, address => A, keepalive_time => K,
+                                           goaway_notify => notify_goaway()}}]};
 
 %% connect
 handle_event(cast, connect, idle, D) ->
@@ -92,16 +97,17 @@ handle_event(cast, disconnect, St, #{conn := C} = D) when St =:= ready; St =:= c
 handle_event(cast, disconnect, _St, _D) ->
     keep_state_and_data;
 
-%% GOAWAY（调用方转告）
-handle_event({call, From}, {goaway, C, Code}, ready, #{conn := C} = D0) ->
-    D = too_many_pings(C, Code, D0),
-    %% 不关连接：gun 会做完进行中的流再自己退出；旧连接之后的消息按不匹配忽略。
+%% GOAWAY：gun 的通知
+handle_event(info, {gun_notify, C, goaway, #{error_code := Code, debug_data := Debug}}, ready,
+             #{conn := C} = D) ->
+    going_away(too_many_pings(C, Code, Debug, D), []);
+%% 调用方在流上看到的（有通知时只是比通知先到）
+handle_event({call, From}, {goaway, C, Code}, ready, #{conn := C} = D) ->
     %% 先通知 channel（to/4 里同步发出），再回复调用方
-    to(idle, ready, drop(D), [{{timeout, keepalive}, cancel}, {{timeout, ping_ack}, cancel}, {reply, From, ok}]);
+    going_away(stream_goaway(C, Code, D), [{reply, From, ok}]);
 handle_event({call, From}, {goaway, C, Code}, _St, D) ->
-    %% gun 在没有剩余流时收到 GOAWAY 会立刻断开：gun_down 可能先到，这里已回 idle。
-    %% 仍按最近的连接记 too_many_pings
-    {keep_state, too_many_pings(C, Code, D), [{reply, From, ok}]};
+    %% gun 在没有剩余流时收到 GOAWAY 会立刻断开：gun_down 可能先到，这里已回 idle
+    {keep_state, stream_goaway(C, Code, D), [{reply, From, ok}]};
 
 %% gun 的消息
 handle_event(info, {gun_up, C, http2}, connecting, #{conn := C, backoff := B} = D) ->
@@ -152,7 +158,7 @@ terminate(_Reason, _St, _D) -> ok.
 start_connect(#{addr := Addr, opts := Opts, backoff := B0} = D) ->
     Now = erlang:monotonic_time(millisecond),
     {Timeout, RetryAt, B} = bgc_backoff:attempt(Now, B0),
-    GunOpts = gun_opts(Opts, Timeout),
+    GunOpts = gun_opts(Opts, Timeout, maps:get(notify, D)),
     Open = case Addr of
                {unix, Path} -> gun:open_unix(binary_to_list(Path), GunOpts);
                {Host, Port} -> gun:open(host(Host), Port, GunOpts)
@@ -163,13 +169,28 @@ start_connect(#{addr := Addr, opts := Opts, backoff := B0} = D) ->
         {error, Reason} -> fail(Reason, idle, D1)
     end.
 
-gun_opts(Opts, Timeout) ->
+gun_opts(Opts, Timeout, Notify) ->
     Http2 = maps:merge(#{initial_stream_window_size => 1048576, initial_connection_window_size => 8388608},
                        maps:get(http2_opts, Opts, #{})),
-    Base = #{protocols => [http2], retry => 0, connect_timeout => Timeout, http2_opts => Http2},
+    Http2N = case Notify of
+                 true -> Http2#{notify_goaway => true};
+                 false -> Http2
+             end,
+    Base = #{protocols => [http2], retry => 0, connect_timeout => Timeout, http2_opts => Http2N},
     case maps:get(transport, Opts, tcp) of
         tcp -> Base#{transport => tcp};
         tls -> Base#{transport => tls, tls_opts => maps:get(tls_opts, Opts, [])}
+    end.
+
+%% gun 是否认 http2 选项 notify_goaway（patches/gun-2.8.0-notify-goaway.patch，等上游）；不认的 gun
+%% 给了会让 gun:open 报 options 错误
+notify_goaway() ->
+    case persistent_term:get({?MODULE, notify_goaway}, undefined) of
+        undefined ->
+            B = gun_http2:check_options(#{notify_goaway => true}) =:= ok,
+            persistent_term:put({?MODULE, notify_goaway}, B),
+            B;
+        B -> B
     end.
 
 host(H) when is_binary(H) -> binary_to_list(H);
@@ -186,13 +207,25 @@ lost(_Reason, #{conn := C} = D) ->
     _ = is_pid(C) andalso gun:close(C) =:= ok,
     to(idle, ready, D1#{ping := undefined}, [{{timeout, keepalive}, cancel}, {{timeout, ping_ack}, cancel}]).
 
-%% 每个连接最多翻倍一次（同一连接上多个流都会报）
-too_many_pings(C, enhance_your_calm, #{ka_time := T, penalized := P} = D) when T =/= infinity, C =/= P ->
+%% 不关连接：gun 会做完进行中的流再自己退出；同一连接之后的 GOAWAY（例如优雅停机的第二个）
+%% 和其他消息按不匹配忽略
+going_away(D, Actions) ->
+    to(idle, ready, (drop(D))#{ping := undefined},
+       [{{timeout, keepalive}, cancel}, {{timeout, ping_ack}, cancel} | Actions]).
+
+%% 没有 GOAWAY 通知时只能按流上看到的错误码判断（拿不到 debug data）
+stream_goaway(C, enhance_your_calm, #{notify := false} = D) -> too_many_pings(C, enhance_your_calm, any, D);
+stream_goaway(_C, _Code, D) -> D.
+
+%% A8：ENHANCE_YOUR_CALM + debug data "too_many_pings" → keepalive 间隔翻倍；每个连接最多一次
+%% （同一连接上多个流都会报）
+too_many_pings(C, enhance_your_calm, Debug, #{ka_time := T, penalized := P} = D)
+  when T =/= infinity, C =/= P, (Debug =:= <<"too_many_pings">> orelse Debug =:= any) ->
     case C =:= maps:get(conn, D) orelse C =:= maps:get(last_conn, D) of
         true -> D#{ka_time := min(T * 2, 16#7ffffff), penalized := C};
         false -> D
     end;
-too_many_pings(_C, _Code, D) -> D.
+too_many_pings(_C, _Code, _Debug, D) -> D.
 
 keepalive_timer(#{ka_time := infinity}) -> [];
 keepalive_timer(#{ka_time := T}) -> [{{timeout, keepalive}, T, ping}].

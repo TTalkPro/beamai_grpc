@@ -1,8 +1,9 @@
 {application, beamai_grpc_server, [
     {description, "gRPC server on cowboy"},
     {vsn, "0.1.0"},
-    {registered, []},
-    {applications, [kernel, stdlib, ssl, beamai_grpc, cowboy]},
+    {registered, [beamai_grpc_server_sup, beamai_grpc_health]},
+    {mod, {beamai_grpc_server_app, []}},
+    {applications, [kernel, stdlib, ssl, beamai_protobuf, beamai_grpc, cowboy]},
     {env, []},
     {licenses, ["Apache-2.0"]},
     {links, [{"GitHub", "https://github.com/TTalkPro/beamai_grpc"}]}

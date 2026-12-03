@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 内置服务（M11）：`grpc.health.v1.Health`（Check / List / Watch，`beamai_grpc_health:set_status/3`，停机时先置 NOT_SERVING）与 `grpc.reflection.v1` / `v1alpha` 的 `ServerReflection`；服务端选项 `health` / `reflection`，缺省关。grpcurl 验收脚本 `scripts/check-grpcurl.sh`。
+- 互通（M11）：`test/interop/`（TestService 的服务端与客户端），`test/interop/run.sh self | go-client | go-server` 与 grpc-go v1.72.0 双向通过。
+- 基准（M11）：`test/bench/run.sh`（ghz，对比 grpcbox，连接进程 / handler 的 reductions 占比），结果见 `designs/bench-grpc.md`。
+- 示例 `examples/route_guide`（四种调用）；从 grpcbox 迁移的说明 `docs/grpcbox-migration.md`。
+- 服务端 HTTP/2 防洪缺省值放宽（每秒 100000 帧、200 次 RST_STREAM、1000 次取消）：cowboy 的缺省值在每秒几千次 unary 时回 GOAWAY ENHANCE_YOUR_CALM。
+- 修复：服务的请求 / 响应类型是 import 进来的消息时编解码报 `unknown_message`（`bg_codec:pb_for/2`）。
+- `bg_frame` 选项 `flags`：拆帧带出压缩标志；服务端 `bgs_ctx:request_compressed/1`、`bgs_stream_ref:last_compressed/1`。
+- 客户端：gun 支持 `notify_goaway` 时自动用它发现 too_many_pings（含空闲连接）；gun 2.8.0 仍按被取消的流推断。补丁 `patches/gun-2.8.0-notify-goaway.patch` 只作参考。
 - 伞库骨架：beamai_protobuf、beamai_protoc、rebar3_beamai_grpc、beamai_grpc、beamai_grpc_server、beamai_grpc_client。
 - `scripts/fetch-refs.sh`：按固定 commit 拉取参考资料、google/rpc proto、protoc。
 - beamai_protobuf：wire 原语 `bpb_wire`、UTF-8 校验 `bpb_utf8`、未知字段工具 `bpb_unknown`（M1）。

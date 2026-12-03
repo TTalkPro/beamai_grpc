@@ -2,7 +2,7 @@
 -moduledoc """
 客户端连接管理（M10-09，designs/grpc-client.md §8 的故障注入）：GOAWAY 与 REFUSED_STREAM 的透明
 重试、retryPolicy / pushback / throttling / 提交 / 缓存上限、keepalive（超时断连、有无调用、
-too_many_pings 翻倍）、退避间隔、连接被杀后重连、空闲超时、round_robin、dns / unix / 自定义解析器
+too_many_pings 翻倍、空闲连接上的 GOAWAY）、退避间隔、连接被杀后重连、空闲超时、round_robin、dns / unix / 自定义解析器
 与重新解析、service config 的 method config。
 
 GOAWAY、RST_STREAM、PING 用脚本化的假服务端 `bgc_fake_h2` 精确注入；其余对本仓服务端。
@@ -33,7 +33,7 @@ groups() ->
      {retry, [], [retry_until_success, retry_not_retryable, retry_max_attempts, pushback_stop, pushback_delay,
                   retry_committed, retry_throttling, retry_buffer_exceeded, retry_client_stream_replay]},
      {keepalive, [], [keepalive_timeout, keepalive_only_with_calls, keepalive_permit_without_calls,
-                      too_many_pings]},
+                      too_many_pings, too_many_pings_idle, calm_without_debug_data, goaway_idle_connection]},
      {connectivity, [], [backoff_intervals, killed_connection_reconnects, idle_timeout, round_robin,
                          goaway_inflight_completes]},
      {naming, [], [dns_target, unix_target, custom_resolver_reresolve, resolve_failure_recovers]},
@@ -269,6 +269,57 @@ too_many_pings(_Config) ->
     ?assertMatch({ok, #{text := <<"retried">>}, _}, ?C:unary(Ch, #{}, #{timeout => 5000})),
     [{_, Sub, _}] = entries(Ch),
     ?assertMatch(#{keepalive_time := 200}, bgc_subchannel:info(Sub)).
+
+%% 没有进行中的调用时的 too_many_pings：靠 gun 的 GOAWAY 通知才看得到（gun 不支持时跳过）
+too_many_pings_idle(_Config) ->
+    case gun_http2:check_options(#{notify_goaway => true}) of
+        ok -> idle_ping_penalty();
+        _ -> {skip, "gun lacks notify_goaway (patches/gun-2.8.0-notify-goaway.patch)"}
+    end.
+
+idle_ping_penalty() ->
+    Port = fake(fun(_) -> [{ok, msg(#{})}] end,
+                #{on_ping => fun(1, 1) -> [{goaway, 1, enhance_your_calm, <<"too_many_pings">>}];
+                                (_, _) -> []
+                             end}),
+    Ch = channel(too_many_pings_idle, {"localhost", Port}, ka(#{permit_without_calls => true})),
+    {ok, _, _} = ?C:unary(Ch, #{}, #{timeout => 5000}),
+    [{_, Sub, _}] = entries(Ch),
+    ok = wait_ka(Sub, 200, 2000),
+    ok = wait_state(Ch, idle, 2000).
+
+%% ENHANCE_YOUR_CALM 但 debug data 不是 too_many_pings：不翻倍（A8）
+calm_without_debug_data(_Config) ->
+    Port = fake(fun(_) -> [{ok, msg(#{})}] end,
+                #{on_ping => fun(1, 1) -> [{goaway, 1, enhance_your_calm, <<>>}];
+                                (_, _) -> []
+                             end}),
+    Ch = channel(calm_without_debug_data, {"localhost", Port}, ka(#{permit_without_calls => true})),
+    {ok, _, _} = ?C:unary(Ch, #{}, #{timeout => 5000}),
+    [{_, Sub, _}] = entries(Ch),
+    ok = wait_state(Ch, idle, 2000),
+    ?assertMatch(#{keepalive_time := 100}, bgc_subchannel:info(Sub)).
+
+%% 空闲连接上的 GOAWAY：channel 回 idle，之后在新连接上调用（没有剩余流时 gun 收到 GOAWAY 立刻断开，
+%% 是通知还是断开先让 subchannel 回 idle 在这里分不出来）
+goaway_idle_connection(_Config) ->
+    Port = fake(fun(_) -> [{ok, msg(#{})}] end,
+                #{on_ping => fun(1, 1) -> [{goaway, 1, no_error, <<>>}];
+                                (_, _) -> []
+                             end}),
+    Ch = channel(goaway_idle_connection, {"localhost", Port}, ka(#{permit_without_calls => true})),
+    {ok, _, _} = ?C:unary(Ch, #{}, #{timeout => 5000}),
+    [{Conn, _, _}] = entries(Ch),
+    ok = wait_state(Ch, idle, 2000),
+    ?assertMatch({ok, _, _}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertMatch([{Conn2, _, _}] when Conn2 =/= Conn, entries(Ch)).
+
+wait_ka(Sub, K, T) when T =< 0 -> {timeout, bgc_subchannel:info(Sub), K};
+wait_ka(Sub, K, T) ->
+    case bgc_subchannel:info(Sub) of
+        #{keepalive_time := K} -> ok;
+        _ -> timer:sleep(20), wait_ka(Sub, K, T - 20)
+    end.
 
 %%--------------------------------------------------------------------
 %% connectivity

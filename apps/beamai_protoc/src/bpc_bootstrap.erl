@@ -8,11 +8,12 @@ descriptor 与 WKT 模块（`google_protobuf_*_pb`）。
 - `check` 模式不写文件，只与已提交的版本比较（`scripts/bootstrap.sh --check`，CI 用）。
 """.
 
--export([run/2, run_rpc/2, main/1]).
+-export([run/2, run_rpc/2, run_server/2, main/1]).
 
 -doc """
 命令行入口：`main([\"write\" | \"check\", ProtobufDir])`，或再加一个 `GrpcDir`：
-同时生成 `beamai_grpc` 用的 `google_rpc_*_pb`（`run_rpc/2`）。
+同时生成 `beamai_grpc` 用的 `google_rpc_*_pb`（`run_rpc/2`）；再加一个 `ServerDir`：
+同时生成 `beamai_grpc_server` 用的 health / reflection 模块（`run_server/2`）。
 """.
 -spec main([string()]) -> no_return().
 main([Mode, OutDir]) ->
@@ -21,6 +22,17 @@ main([Mode, OutDir, GrpcDir]) ->
     case run(list_to_atom(Mode), OutDir) of
         ok -> finish(run_rpc(list_to_atom(Mode), GrpcDir));
         Err -> finish(Err)
+    end;
+main([Mode, OutDir, GrpcDir, ServerDir]) ->
+    M = list_to_atom(Mode),
+    finish(first_error([fun() -> run(M, OutDir) end, fun() -> run_rpc(M, GrpcDir) end,
+                        fun() -> run_server(M, ServerDir) end])).
+
+first_error([]) -> ok;
+first_error([F | Fs]) ->
+    case F() of
+        ok -> first_error(Fs);
+        Err -> Err
     end.
 
 finish(ok) -> halt(0);
@@ -38,6 +50,23 @@ run_rpc(Mode, OutDir) ->
     Inc = bpc_imports:builtin_dir(),
     {ok, Result, _} = bpc_front:compile(?RPC_FILES, #{include_paths => [Inc]}),
     Outs = [bpc_gen_erl:generate(F, Result, #{module_name_prefix => "google_rpc_"}) || F <- ?RPC_FILES],
+    emit(Mode, OutDir, Outs).
+
+-define(SERVER_FILES, [{<<"grpc/health/v1/health.proto">>, "grpc_health_v1_"},
+                       {<<"grpc/reflection/v1/reflection.proto">>, "grpc_reflection_v1_"},
+                       {<<"grpc/reflection/v1alpha/reflection.proto">>, "grpc_reflection_v1alpha_"}]).
+
+-doc """
+生成 `beamai_grpc_server` 提交的内置服务模块：`grpc_health_v1_health_pb`、
+`grpc_reflection_v1_reflection_pb`、`grpc_reflection_v1alpha_reflection_pb`（grpc-server.md §9）。
+proto 取自 grpc-proto，随 `beamai_protobuf` 的内置 proto 分发。
+""".
+-spec run_server(write | check, file:filename()) -> ok | {error, iodata()}.
+run_server(Mode, OutDir) ->
+    Inc = bpc_imports:builtin_dir(),
+    Files = [F || {F, _} <- ?SERVER_FILES],
+    {ok, Result, _} = bpc_front:compile(Files, #{include_paths => [Inc]}),
+    Outs = [bpc_gen_erl:generate(F, Result, #{module_name_prefix => P}) || {F, P} <- ?SERVER_FILES],
     emit(Mode, OutDir, Outs).
 
 -doc "生成到 OutDir（`write`），或与 OutDir 里的现有文件比较（`check`）。".
