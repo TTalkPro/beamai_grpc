@@ -105,7 +105,11 @@ client_fun(#{name := MN} = Mth, SN, PbMod) ->
             [fmt("~ts(Channel, Req) -> ~ts(Channel, Req, #{}).\n", [F, F]),
              fmt("~ts(Channel, Req, Opts) ->\n"
                  "    case bgc:stream(Channel, ~ts, Opts) of\n"
-                 "        {ok, S} -> ok = bgc:send(S, Req), ok = bgc:close_send(S), {ok, S};\n"
+                 "        {ok, S} ->\n"
+                 "            case bgc:send(S, Req) of\n"
+                 "                ok -> ok = bgc:close_send(S), {ok, S};\n"
+                 "                SendError -> SendError\n"
+                 "            end;\n"
                  "        Error -> Error\n"
                  "    end.\n", [F, Def])];
         _ ->

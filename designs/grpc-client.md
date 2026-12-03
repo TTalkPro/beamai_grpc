@@ -123,3 +123,39 @@ retryPolicy（A6）：
   - retryPolicy 只对可重试的状态码重试；
   - wait-for-ready 在服务端起来之后成功。
 - 互通：用 grpc-go 的 interop server（docker）跑本仓 client，用例同 [00-overview.md](00-overview.md) §6。
+
+## 9. M9 实现记录（2026-12-03）
+
+范围：§1、§2 的连接状态机（静态地址）、§3 的 pick_first、§5、§7。名字解析、round_robin、keepalive、
+channel 空闲、service config / 重试、透明重试在 M10。
+
+**gun 的事实**（gun 2.8.0）：
+
+- `flow` 按 **DATA 帧**计数（`gun_data_h` 每帧减 1），不是字节。`bgc_call` 开流时给
+  `recv_window div 16384` 帧（gun 缺省 `max_frame_size_received` 16 KiB），调用方取走消息后按帧数
+  `update_flow`。实测调用方 1 s 不 recv 时邮箱里 1024 KiB（64 帧）。
+- gun 缺省的接收窗口是 8 MB（流和连接都是）。channel 缺省改成流 1 MiB、连接 8 MiB（`http2_opts` 可覆盖），
+  否则对端在 flow 用完后还能再发 8 MB。
+- 连接断开（`gun_down`）只通知连接的 owner（subchannel），不通知各流的 `reply_to`；所以调用方开流时
+  monitor gun 进程（`retry => 0` 时 gun 断开即退出），`DOWN` → `unavailable`。
+- `gun:stream_info/2` 不带任何缓冲信息；cow_http2_machine 的 `get_stream_local_buffer_size` 没有经 gun 暴露。
+
+**与 §5 的出入**：
+
+- 发送背压：每交给 gun `send_buffer`（缺省 1 MiB）字节做一次 `gun:stream_info/2` 同步，只保证 gun 的邮箱
+  不无限堆积；对端不读时数据在 cow_http2_machine 里排队，没有上限。精确方案仍按 §5 留给 M11 评估
+  （候选：event_handler 统计 DATA 帧，或给 gun 提补丁暴露 local buffer size）。
+- 本地结束的流（取消、deadline、本地出错）`gun:cancel` 后再与 gun 同步一次并 `gun:flush/1`，不在调用方
+  邮箱里留残余消息；正常结束的流不需要。
+- `recv` 的 `{headers, Md}` 事件按 §5 保留；Trailers-Only 的响应没有这个事件（`headers/2` 返回 `{ok, []}`）。
+  本地的非 gRPC 结果用原子：`{error, timeout}`（recv 的等待超时，流不受影响）、`{error, closed}`、
+  `{error, not_finished}`。
+- 句柄的可变状态在调用方的进程字典里；结束的流只保留最近 32 个，unary 用完即删。
+- 拦截器：unary 的 `Next(Req, Ctx)` 返回 `bgc:unary/4` 的结果形状；流拦截器拿到的是**还没开**的句柄，
+  可以改 Ctx（metadata、deadline）和挂钩子，最里层的 `Next` 才发请求头。
+- `bgc_channel` 在 `handle_continue` 里到父监督者找兄弟 `bgc_subchannel_sup`；subchannel 是 temporary，
+  崩了由 channel 在同一地址重建。
+- pick_first：一轮一个连接按顺序试；一轮失败后进 `transient_failure`，各地址退避到期回 `idle` 时立刻再连
+  （A62 的粘性 transient_failure）。用着的连接断了 channel 回 `idle`，有排队的调用就马上开始新一轮。
+- 选择器在 `persistent_term`（`{bgc_channel, Name}`）里，内容是 `#{channel, state, conn, config}`：channel
+  级配置也放这里，调用方不必再问 channel 进程。

@@ -1,0 +1,467 @@
+-module(bgc_SUITE).
+-moduledoc """
+客户端（M9）与本仓服务端（M8）互通：四种调用方式、错误、deadline、取消、压缩、上限、拦截器、
+背压、连接失败与重连、wait-for-ready、pick_first、TLS、非 gRPC 的 HTTP 响应（M9-08）。
+proto 在 `init_per_suite` 里生成（含客户端桩 `bgctest_echo_client`），服务实现见 `bgc_test_impl`。
+""".
+-include_lib("common_test/include/ct.hrl").
+-include_lib("stdlib/include/assert.hrl").
+
+-compile([export_all, nowarn_export_all]).
+
+-define(PROTO, <<"syntax = \"proto3\"; package bgctest;
+message Msg { string text = 1; int32 n = 2; bytes blob = 3; }
+service Echo {
+  rpc Unary(Msg) returns (Msg);
+  rpc ServerStream(Msg) returns (stream Msg);
+  rpc ClientStream(stream Msg) returns (Msg);
+  rpc Bidi(stream Msg) returns (stream Msg);
+  rpc Unimpl(Msg) returns (Msg);
+}
+">>).
+-define(C, bgctest_echo_client).
+-define(SERVICES, #{<<"bgctest.Echo">> => #{module => bgc_test_impl, pb => bgctest_pb}}).
+
+all() ->
+    [{group, calls}, {group, errors}, {group, features}, {group, flow}, {group, connectivity}].
+
+groups() ->
+    [{calls, [], [unary, unary_metadata, json_codec, server_stream, server_stream_empty, client_stream,
+                  bidi, bidi_server_error, unary_via_stream]},
+     {errors, [], [error_details, throw_and_crash, unimplemented, unknown_service, http_status,
+                   unknown_channel, not_owner, bad_metadata]},
+     {features, [], [deadline, deadline_before_start, cancel, compression_request, compression_response,
+                     max_recv, max_send, interceptors, stream_interceptor_hooks, telemetry]},
+     {flow, [], [recv_backpressure, large_client_stream]},
+     {connectivity, [], [channel_state, unavailable_no_server, wait_for_ready, wait_for_ready_deadline,
+                         reconnect, connection_lost, pick_first_fallback, stop_channel, tls]}].
+
+init_per_suite(Config) ->
+    {ok, _} = application:ensure_all_started([beamai_grpc_client, beamai_grpc_server]),
+    Dir = ?config(priv_dir, Config),
+    File = filename:join(Dir, "bgctest.proto"),
+    ok = file:write_file(File, ?PROTO),
+    {ok, [#{erl := Erl, grpc := Stubs}]} =
+        beamai_protoc:compile_file(File, [{out_erl, Dir}, {include_paths, [Dir]}, {grpc, [client]}]),
+    [begin
+         {ok, M, B} = compile:file(F, [binary, return_errors]),
+         {module, M} = code:load_binary(M, F, B)
+     end || F <- [Erl | Stubs]],
+    bpb_registry:register(bgctest_pb),
+    persistent_term:put({bgc_test, owner}, self()),
+    {ok, _} = beamai_grpc_server:start(bgc_suite, #{port => 0, services => ?SERVICES}),
+    [{port, beamai_grpc_server:port(bgc_suite)} | Config].
+
+end_per_suite(_Config) ->
+    _ = beamai_grpc_server:stop(bgc_suite),
+    persistent_term:erase({bgc_test, owner}),
+    ok.
+
+init_per_testcase(Case, Config) ->
+    persistent_term:put({bgc_test, owner}, self()),
+    case lists:member(Case, [unavailable_no_server, wait_for_ready, wait_for_ready_deadline, reconnect,
+                             connection_lost, pick_first_fallback, compression_response, tls, http_status]) of
+        true -> Config;   %% 自己起 channel / server
+        false ->
+            {ok, _} = beamai_grpc_client:start_channel(Case, {"localhost", ?config(port, Config)}, opts(Case)),
+            [{ch, Case} | Config]
+    end.
+
+end_per_testcase(Case, _Config) ->
+    _ = beamai_grpc_client:stop_channel(Case),
+    _ = beamai_grpc_server:stop(Case),
+    ok.
+
+opts(compression_request) -> #{compression => <<"gzip">>};
+opts(max_recv) -> #{max_recv_message_size => 100};
+opts(max_send) -> #{max_send_message_size => 10};
+opts(interceptors) ->
+    Owner = self(),
+    I = fun(Tag) ->
+                fun(Req, Ctx, #{method := M}, Next) ->
+                        Owner ! {intercept, Tag, M},
+                        Ctx1 = Ctx#{metadata := maps:get(metadata, Ctx) ++ [{<<"x-", Tag/binary>>, Tag}]},
+                        case Next(Req#{text => <<(maps:get(text, Req))/binary, Tag/binary>>}, Ctx1) of
+                            {ok, R, Md} -> {ok, R#{text => <<(maps:get(text, R))/binary, ">", Tag/binary>>}, Md};
+                            Other -> Other
+                        end
+                end
+        end,
+    #{unary_interceptors => [I(<<"a">>), I(<<"b">>)]};
+opts(stream_interceptor_hooks) ->
+    Hook = fun(S, Ctx, _Info, Next) ->
+                   Next(bgc:add_hooks(S, #{on_send => fun(M) -> M#{n => maps:get(n, M, 0) + 100} end,
+                                           on_recv => fun(M) -> M#{text => <<"hooked">>} end}),
+                        Ctx)
+           end,
+    #{stream_interceptors => [Hook]};
+opts(_) -> #{}.
+
+ch(Config) -> ?config(ch, Config).
+
+def(Method) ->
+    #{service => <<"bgctest.Echo">>, name => Method, path => <<"/bgctest.Echo/", Method/binary>>,
+      input => 'bgctest.Msg', output => 'bgctest.Msg', input_stream => false, output_stream => false,
+      idempotency => 'IDEMPOTENCY_UNKNOWN', pb_module => bgctest_pb}.
+
+free_port() ->
+    {ok, L} = gen_tcp:listen(0, [{reuseaddr, true}]),
+    {ok, P} = inet:port(L),
+    gen_tcp:close(L),
+    P.
+
+wait_handler() ->
+    receive {handler, P} -> P after 5000 -> ct:fail(no_handler) end.
+
+%%--------------------------------------------------------------------
+%% calls
+
+unary(Config) ->
+    {ok, Resp, #{headers := Hs, trailers := Ts}} = ?C:unary(ch(Config), #{text => <<"hi">>, n => 7}),
+    ?assertMatch(#{text := <<"hi">>, n := 7}, Resp),
+    ?assert(is_list(Hs)),
+    ?assertEqual([], Ts).
+
+%% metadata（含 -bin 的二进制值）发出去，服务端放进响应头和 trailers 带回来
+unary_metadata(Config) ->
+    Md = [{<<"x-a">>, <<"1">>}, {<<"x-bin">>, <<0, 1, 255>>}],
+    {ok, _, #{headers := Hs, trailers := Ts}} = ?C:unary(ch(Config), #{text => <<"md">>}, #{metadata => Md}),
+    X = fun(L) -> lists:sort([KV || {<<"x-", _/binary>>, _} = KV <- L]) end,
+    ?assertEqual(Md, X(Hs)),
+    ?assertEqual(Md, X(Ts)).
+
+json_codec(Config) ->
+    {ok, Resp, _} = ?C:unary(ch(Config), #{text => <<"j">>, n => 3}, #{codec => bg_codec_json}),
+    ?assertMatch(#{text := <<"j">>, n := 3}, Resp).
+
+server_stream(Config) ->
+    {ok, S} = ?C:server_stream(ch(Config), #{n => 5}),
+    ?assertMatch({headers, _}, bgc:recv(S, 5000)),
+    Ns = [begin {ok, #{n := N}} = bgc:recv(S, 5000), N end || _ <- lists:seq(1, 5)],
+    ?assertEqual([1, 2, 3, 4, 5], Ns),
+    ?assertEqual(eos, bgc:recv(S, 5000)),
+    ?assertEqual(eos, bgc:recv(S, 5000)),
+    {ok, Ts} = bgc:trailers(S),
+    ?assertEqual(<<"5">>, proplists:get_value(<<"x-count">>, Ts)).
+
+%% 没有消息：服务端回 Trailers-Only；没有 headers 事件，headers/2 给 []
+server_stream_empty(Config) ->
+    {ok, S} = ?C:server_stream(ch(Config), #{n => 0}),
+    ?assertEqual({ok, []}, bgc:headers(S, 5000)),
+    ?assertEqual(eos, bgc:recv(S, 5000)),
+    ?assertMatch({ok, [{<<"x-count">>, <<"0">>}]}, bgc:trailers(S)).
+
+client_stream(Config) ->
+    {ok, S} = ?C:client_stream(ch(Config)),
+    [ok = bgc:send(S, #{text => T, n => N}) || {T, N} <- [{<<"a">>, 1}, {<<"b">>, 2}, {<<"c">>, 3}]],
+    ok = bgc:close_send(S),
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{text := <<"abc">>, n := 6}], []}, bgc:recv_all(S, 5000)),
+    ?assertEqual({error, closed}, bgc:send(S, #{})).
+
+bidi(Config) ->
+    {ok, S} = ?C:bidi(ch(Config)),
+    {ok, Hs} = bgc:headers(S, 5000),
+    ?assertEqual(<<"1">>, proplists:get_value(<<"x-bidi">>, Hs)),
+    Echo = fun(I) -> ok = bgc:send(S, #{n => I}), {ok, #{n := N}} = bgc:recv(S, 5000), N end,
+    ?assertEqual([1, 2, 3], [Echo(I) || I <- [1, 2, 3]]),
+    ok = bgc:close_send(S),
+    ?assertEqual(eos, bgc:recv(S, 5000)).
+
+%% 服务端在客户端还没关发送方向时结束：拿到它的状态；之后 send 返回同一个错误
+bidi_server_error(Config) ->
+    {ok, S} = ?C:bidi(ch(Config)),
+    ok = bgc:send(S, #{text => <<"stop">>}),
+    ?assertMatch({headers, _}, bgc:recv(S, 5000)),
+    {error, E} = bgc:recv(S, 5000),
+    ?assertMatch(#{status := cancelled, message := <<"client asked to stop">>}, E),
+    ?assertEqual({error, E}, bgc:send(S, #{})).
+
+%% unary 方法也能用流 API
+unary_via_stream(Config) ->
+    {ok, S} = bgc:stream(ch(Config), def(<<"Unary">>), #{}),
+    ok = bgc:send(S, #{text => <<"s">>}),
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{text := <<"s">>}], _}, bgc:recv_all(S, 5000)).
+
+%%--------------------------------------------------------------------
+%% errors
+
+error_details(Config) ->
+    {error, E} = ?C:unary(ch(Config), #{text => <<"error">>}),
+    ?assertMatch(#{status := invalid_argument, message := <<"bad text">>, details := [_]}, E),
+    [D] = maps:get(details, E),
+    ?assertMatch({ok, 'google.rpc.BadRequest', _}, bg_error:unpack(D)).
+
+throw_and_crash(Config) ->
+    ?assertMatch({error, #{status := permission_denied, message := <<"nope">>}},
+                 ?C:unary(ch(Config), #{text => <<"throw">>})),
+    {error, E} = ?C:unary(ch(Config), #{text => <<"crash">>}),
+    ?assertMatch(#{status := unknown}, E),
+    ?assertEqual(nomatch, binary:match(maps:get(message, E, <<>>), <<"secret">>)).
+
+unimplemented(Config) ->
+    ?assertMatch({error, #{status := unimplemented}}, ?C:unimpl(ch(Config), #{})).
+
+unknown_service(Config) ->
+    D = (def(<<"X">>))#{path => <<"/no.Such/X">>},
+    ?assertMatch({error, #{status := unimplemented}}, bgc:unary(ch(Config), D, #{}, #{})).
+
+%% 对端不是 gRPC：HTTP 状态按规范映射
+http_status(_Config) ->
+    [begin
+         Ref = {bgc_http, Code},
+         Dispatch = cowboy_router:compile([{'_', [{'_', bgc_test_http, Code}]}]),
+         {ok, _} = cowboy:start_clear(Ref, [{port, 0}], #{env => #{dispatch => Dispatch}, protocols => [http2]}),
+         Port = ranch:get_port(Ref),
+         {ok, _} = beamai_grpc_client:start_channel(Ref, {"localhost", Port}, #{}),
+         try
+             {error, E} = ?C:unary(Ref, #{}),
+             ?assertEqual(Want, maps:get(status, E)),
+             {ok, S} = ?C:server_stream(Ref, #{}),
+             ?assertMatch({error, #{status := Want}}, bgc:recv(S, 5000))
+         after
+             beamai_grpc_client:stop_channel(Ref),
+             cowboy:stop_listener(Ref)
+         end
+     end || {Code, Want} <- [{404, unimplemented}, {503, unavailable}, {401, unauthenticated}, {500, unknown}]].
+
+unknown_channel(_Config) ->
+    ?assertMatch({error, #{status := unavailable}}, ?C:unary(no_such_channel, #{})),
+    ?assertEqual(shutdown, beamai_grpc_client:state(no_such_channel)).
+
+%% 流句柄只能在创建它的进程里用
+not_owner(Config) ->
+    {ok, S} = ?C:bidi(ch(Config)),
+    Self = self(),
+    spawn(fun() -> Self ! {r, catch bgc:recv(S, 100)} end),
+    receive {r, R} -> ?assertMatch({'EXIT', {{not_owner, _}, _}}, R) after 2000 -> ct:fail(no_reply) end,
+    bgc:cancel(S).
+
+bad_metadata(Config) ->
+    ?assertMatch({error, #{status := internal}},
+                 ?C:unary(ch(Config), #{}, #{metadata => [{<<"Bad Key">>, <<"v">>}]})),
+    ?assertMatch({error, #{status := internal}}, ?C:unary(ch(Config), #{}, #{metadata => [{<<"x-a">>, <<"\n">>}]})).
+
+%%--------------------------------------------------------------------
+%% features
+
+%% 本地定时器到期：deadline_exceeded；服务端也按 grpc-timeout 结束了 handler
+deadline(Config) ->
+    T0 = erlang:monotonic_time(millisecond),
+    Self = self(),
+    spawn_link(fun() -> Self ! {result, ?C:unary(ch(Config), #{text => <<"report">>, n => 5000}, #{timeout => 300})} end),
+    Pid = wait_handler(),
+    Ref = monitor(process, Pid),
+    receive {result, R} -> ?assertMatch({error, #{status := deadline_exceeded}}, R) after 3000 -> ct:fail(no_result) end,
+    ?assert(erlang:monotonic_time(millisecond) - T0 < 2000),
+    receive {'DOWN', Ref, process, Pid, _} -> ok after 3000 -> ct:fail(handler_alive) end.
+
+deadline_before_start(Config) ->
+    ?assertMatch({error, #{status := deadline_exceeded}}, ?C:unary(ch(Config), #{}, #{timeout => 0})),
+    ?assertMatch({error, #{status := deadline_exceeded}},
+                 ?C:unary(ch(Config), #{}, #{deadline => {abs, erlang:monotonic_time(millisecond) - 1}})),
+    %% 两个都给时取早的
+    ?assertMatch({error, #{status := deadline_exceeded}},
+                 ?C:unary(ch(Config), #{text => <<"sleep:1000">>}, #{timeout => 5000, deadline => 100})).
+
+%% 客户端取消：服务端 handler 被结束；之后 recv 返回 cancelled；邮箱里不留 gun 的消息
+cancel(Config) ->
+    {ok, S} = ?C:server_stream(ch(Config), #{text => <<"sleep">>, n => 10000}),
+    Pid = wait_handler(),
+    Ref = monitor(process, Pid),
+    {ok, _} = bgc:headers(S, 5000),
+    {ok, #{n := 0}} = bgc:recv(S, 5000),
+    ok = bgc:cancel(S),
+    receive {'DOWN', Ref, process, Pid, _} -> ok after 3000 -> ct:fail(handler_alive) end,
+    ?assertMatch({error, #{status := cancelled}}, bgc:recv(S, 100)),
+    ok = bgc:cancel(S),
+    {messages, Ms} = process_info(self(), messages),
+    ?assertEqual([], [M || M <- Ms, element(1, M) =:= gun_data orelse element(1, M) =:= gun_trailers]).
+
+compression_request(Config) ->
+    Big = binary:copy(<<"z">>, 10000),
+    ?assertMatch({ok, #{blob := Big}, _}, ?C:unary(ch(Config), #{blob => Big})),
+    %% 单次调用覆盖成不压缩；单条消息不压缩
+    ?assertMatch({ok, _, _}, ?C:unary(ch(Config), #{blob => Big}, #{compression => identity})),
+    {ok, S} = ?C:client_stream(ch(Config)),
+    ok = bgc:send(S, #{text => <<"a">>, n => 1}, #{compress => false}),
+    ok = bgc:send(S, #{text => <<"b">>, n => 1}),
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{text := <<"ab">>}], _}, bgc:recv_all(S, 5000)),
+    ?assertMatch({error, #{status := internal}}, ?C:unary(ch(Config), #{}, #{compression => <<"snappy">>})).
+
+%% 服务端偏好 gzip：响应压缩，客户端照常解出
+compression_response(Config) ->
+    {ok, _} = beamai_grpc_server:start(compression_response,
+                                       #{port => 0, services => ?SERVICES, compression => [<<"gzip">>]}),
+    {ok, _} = beamai_grpc_client:start_channel(compression_response,
+                                               {"localhost", beamai_grpc_server:port(compression_response)}, #{}),
+    Big = binary:copy(<<"q">>, 10000),
+    ?assertMatch({ok, #{blob := Big}, _}, ?C:unary(compression_response, #{blob => Big})),
+    _ = Config.
+
+max_recv(Config) ->
+    ?assertMatch({error, #{status := resource_exhausted}}, ?C:unary(ch(Config), #{text => <<"big">>, n => 1000})),
+    ?assertMatch({ok, _, _}, ?C:unary(ch(Config), #{text => <<"big">>, n => 10})).
+
+max_send(Config) ->
+    ?assertMatch({error, #{status := resource_exhausted}}, ?C:unary(ch(Config), #{text => <<"0123456789abc">>})),
+    {ok, S} = ?C:client_stream(ch(Config)),
+    ?assertMatch({error, #{status := resource_exhausted}}, bgc:send(S, #{text => <<"0123456789abc">>})),
+    ?assertMatch({error, #{status := resource_exhausted}}, bgc:recv(S, 1000)),
+    ?assertMatch({ok, _, _}, ?C:unary(ch(Config), #{n => 1})).
+
+%% 第一个在最外层；拦截器加的 metadata 发到了服务端
+interceptors(Config) ->
+    {ok, R, #{headers := Hs}} = ?C:unary(ch(Config), #{text => <<"md">>}),
+    ?assertEqual(<<"mdab>b>a">>, maps:get(text, R)),
+    receive {intercept, <<"a">>, <<"Unary">>} -> ok after 1000 -> ct:fail(no_a) end,
+    receive {intercept, <<"b">>, <<"Unary">>} -> ok after 1000 -> ct:fail(no_b) end,
+    _ = Hs.
+
+stream_interceptor_hooks(Config) ->
+    {ok, S} = ?C:client_stream(ch(Config)),
+    ok = bgc:send(S, #{text => <<"a">>, n => 1}),
+    ok = bgc:send(S, #{text => <<"b">>, n => 2}),
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{n := 203, text := <<"hooked">>}], _}, bgc:recv_all(S, 5000)).
+
+telemetry(Config) ->
+    Self = self(),
+    Id = {?MODULE, telemetry},
+    ok = telemetry:attach_many(Id, [[beamai_grpc, client, rpc, start], [beamai_grpc, client, rpc, stop]],
+                               fun(E, M, Meta, _) -> Self ! {ev, E, M, Meta} end, nil),
+    try
+        {ok, _, _} = ?C:unary(ch(Config), #{}),
+        receive {ev, [beamai_grpc, client, rpc, start], _, #{service := <<"bgctest.Echo">>, method := <<"Unary">>}} -> ok
+        after 1000 -> ct:fail(no_start) end,
+        receive {ev, [beamai_grpc, client, rpc, stop], #{duration := _}, #{status := ok}} -> ok
+        after 1000 -> ct:fail(no_stop) end,
+        {error, _} = ?C:unary(ch(Config), #{text => <<"throw">>}),
+        receive {ev, [beamai_grpc, client, rpc, stop], _, #{status := permission_denied}} -> ok
+        after 1000 -> ct:fail(no_stop_error) end
+    after
+        telemetry:detach(Id)
+    end.
+
+%%--------------------------------------------------------------------
+%% flow
+
+%% 调用方不 recv 时服务端被 HTTP/2 流控顶住；之后照常收完
+recv_backpressure(Config) ->
+    N = 200,
+    {ok, S} = ?C:server_stream(ch(Config), #{text => <<"report">>, n => N, blob => binary:copy(<<"y">>, 64 * 1024)}),
+    _ = wait_handler(),
+    timer:sleep(1000),
+    Sent = drain_sent(0),
+    {messages, Ms} = process_info(self(), messages),
+    Bytes = lists:sum([byte_size(D) || {gun_data, _, _, _, D} <- Ms]),
+    ct:pal("client mailbox holds ~b KiB of DATA while not calling recv (server handler handed ~b of ~b "
+           "messages to cowboy, which buffers up to 8 MB by default)", [Bytes div 1024, Sent, N]),
+    %% 上限 recv_window 1 MiB + HTTP/2 流窗口 1 MiB
+    ?assert(Bytes =< 2 * 1048576 + 65536),
+    {ok, Msgs, _} = bgc:recv_all(S, 30000),
+    ?assertEqual(N, length(Msgs)).
+
+drain_sent(Max) ->
+    receive {sent, I} -> drain_sent(max(I, Max)) after 0 -> Max end.
+
+%% 大量发送（经过与 gun 的同步）
+large_client_stream(Config) ->
+    {ok, S} = ?C:client_stream(ch(Config)),
+    Blob = binary:copy(<<"b">>, 64 * 1024),
+    [ok = bgc:send(S, #{n => 1, blob => Blob}) || _ <- lists:seq(1, 100)],
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{n := 100}], _}, bgc:recv_all(S, 30000)).
+
+%%--------------------------------------------------------------------
+%% connectivity
+
+channel_state(Config) ->
+    ?assertEqual(idle, beamai_grpc_client:state(ch(Config))),
+    {ok, _, _} = ?C:unary(ch(Config), #{}),
+    ?assertEqual(ready, beamai_grpc_client:state(ch(Config))),
+    ?assertEqual({error, already_started}, beamai_grpc_client:start_channel(ch(Config), {"localhost", 1}, #{})).
+
+%% 连不上：不等就绪的调用立刻 unavailable；channel 进 transient_failure
+unavailable_no_server(_Config) ->
+    {ok, _} = beamai_grpc_client:start_channel(unavailable_no_server, {"localhost", free_port()}, #{}),
+    T0 = erlang:monotonic_time(millisecond),
+    ?assertMatch({error, #{status := unavailable}}, ?C:unary(unavailable_no_server, #{})),
+    ?assert(erlang:monotonic_time(millisecond) - T0 < 2000),
+    ?assertEqual(transient_failure, beamai_grpc_client:state(unavailable_no_server)),
+    ?assertMatch({error, #{status := unavailable}}, ?C:unary(unavailable_no_server, #{})).
+
+%% 等就绪：服务端稍后起来，调用成功（退避用小值，测试不用等 1 s）
+wait_for_ready(_Config) ->
+    Port = free_port(),
+    {ok, _} = beamai_grpc_client:start_channel(wait_for_ready, {"localhost", Port},
+                                               #{backoff => #{initial => 100, min_connect_timeout => 1000}}),
+    Self = self(),
+    spawn_link(fun() -> Self ! {result, ?C:unary(wait_for_ready, #{text => <<"w">>},
+                                                #{wait_for_ready => true, timeout => 5000})} end),
+    timer:sleep(500),
+    {ok, _} = beamai_grpc_server:start(wait_for_ready, #{port => Port, services => ?SERVICES}),
+    receive {result, R} -> ?assertMatch({ok, #{text := <<"w">>}, _}, R) after 6000 -> ct:fail(no_result) end.
+
+wait_for_ready_deadline(_Config) ->
+    {ok, _} = beamai_grpc_client:start_channel(wait_for_ready_deadline, {"localhost", free_port()}, #{}),
+    ?assertMatch({error, #{status := deadline_exceeded}},
+                 ?C:unary(wait_for_ready_deadline, #{}, #{wait_for_ready => true, timeout => 300})).
+
+%% 服务端重启：连接断了 channel 回 idle，下一次调用重新连上
+reconnect(_Config) ->
+    Port = free_port(),
+    {ok, _} = beamai_grpc_server:start(reconnect, #{port => Port, services => ?SERVICES}),
+    {ok, _} = beamai_grpc_client:start_channel(reconnect, {"localhost", Port}, #{}),
+    {ok, _, _} = ?C:unary(reconnect, #{}),
+    ok = beamai_grpc_server:stop(reconnect),
+    ok = wait_state(reconnect, idle, 3000),
+    {ok, _} = beamai_grpc_server:start(reconnect, #{port => Port, services => ?SERVICES}),
+    ?assertMatch({ok, _, _}, ?C:unary(reconnect, #{})),
+    ?assertEqual(ready, beamai_grpc_client:state(reconnect)).
+
+wait_state(Ch, St, T) when T =< 0 -> {timeout, Ch, St, beamai_grpc_client:state(Ch)};
+wait_state(Ch, St, T) ->
+    case beamai_grpc_client:state(Ch) of
+        St -> ok;
+        _ -> timer:sleep(20), wait_state(Ch, St, T - 20)
+    end.
+
+%% 进行中的调用遇到连接断开：unavailable
+connection_lost(_Config) ->
+    {ok, _} = beamai_grpc_server:start(connection_lost, #{port => 0, services => ?SERVICES, shutdown_timeout => 100}),
+    {ok, _} = beamai_grpc_client:start_channel(connection_lost,
+                                               {"localhost", beamai_grpc_server:port(connection_lost)}, #{}),
+    Self = self(),
+    spawn_link(fun() -> Self ! {result, ?C:unary(connection_lost, #{text => <<"report">>, n => 5000})} end),
+    _ = wait_handler(),
+    ok = beamai_grpc_server:stop(connection_lost),
+    receive {result, R} -> ?assertMatch({error, #{status := unavailable}}, R) after 5000 -> ct:fail(no_result) end.
+
+%% pick_first：第一个地址连不上，用第二个
+pick_first_fallback(Config) ->
+    {ok, _} = beamai_grpc_client:start_channel(pick_first_fallback,
+                                               [{"localhost", free_port()}, {"localhost", ?config(port, Config)}], #{}),
+    ?assertMatch({ok, _, _}, ?C:unary(pick_first_fallback, #{})),
+    ?assertEqual(ready, beamai_grpc_client:state(pick_first_fallback)).
+
+%% stop_channel：进行中的调用 unavailable；之后 channel 不存在
+stop_channel(Config) ->
+    Self = self(),
+    spawn_link(fun() -> Self ! {result, ?C:unary(ch(Config), #{text => <<"report">>, n => 5000})} end),
+    _ = wait_handler(),
+    ok = beamai_grpc_client:stop_channel(ch(Config)),
+    receive {result, R} -> ?assertMatch({error, #{status := unavailable}}, R) after 5000 -> ct:fail(no_result) end,
+    ?assertEqual(shutdown, beamai_grpc_client:state(ch(Config))),
+    ?assertEqual({error, not_found}, beamai_grpc_client:stop_channel(ch(Config))).
+
+tls(_Config) ->
+    K = [{digest, sha256}, {key, {namedCurve, secp256r1}}],
+    #{server_config := SC} = public_key:pkix_test_data(#{server_chain => #{root => K, intermediates => [], peer => K},
+                                                          client_chain => #{root => K, intermediates => [], peer => K}}),
+    {ok, _} = beamai_grpc_server:start(tls, #{port => 0, services => ?SERVICES, transport => tls, tls_opts => SC}),
+    {ok, _} = beamai_grpc_client:start_channel(tls, {"localhost", beamai_grpc_server:port(tls)},
+                                               #{transport => tls, tls_opts => [{verify, verify_none}]}),
+    ?assertMatch({ok, #{text := <<"t">>}, _}, ?C:unary(tls, #{text => <<"t">>})).
