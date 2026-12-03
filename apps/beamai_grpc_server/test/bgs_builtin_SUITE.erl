@@ -26,7 +26,7 @@ all() ->
 groups() ->
     [{health, [], [check_initial, set_status, list, watch, watch_ends_on_stop, child_spec_initial]},
      {reflection, [], [list_services, file_containing_symbol, file_by_filename, extensions, not_found,
-                       v1alpha]}].
+                       v1alpha, deps_none]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([beamai_grpc_client, beamai_grpc_server]),
@@ -240,3 +240,20 @@ v1alpha(Config) ->
     ?assertMatch({list_services_response, #{service := [_, _, _, _]}}, ask(S, {list_services, <<>>})),
     {file_descriptor_response, #{file_descriptor_proto := Fds}} = ask(S, {file_containing_symbol, ?R1A}),
     ?assertEqual([<<"grpc/reflection/v1alpha/reflection.proto">>], fd_names(Fds)).
+
+%% 依赖可配：deps => none 时只回请求的文件
+deps_none(_Config) ->
+    Port = server(deps_none_server, #{reflection => #{deps => none}}),
+    {ok, _} = beamai_grpc_client:start_channel(deps_none_ch, {"localhost", Port}, #{}),
+    try
+        S = refl(deps_none_ch),
+        {file_descriptor_response, #{file_descriptor_proto := Fds}} =
+            ask(S, {file_containing_symbol, ?SVC}),
+        ?assertEqual([<<"bgbt.proto">>], fd_names(Fds)),
+        {file_descriptor_response, #{file_descriptor_proto := Fds2}} =
+            ask(S, {file_by_filename, <<"bgbt.proto">>}),
+        ?assertEqual([<<"bgbt.proto">>], fd_names(Fds2))
+    after
+        beamai_grpc_client:stop_channel(deps_none_ch),
+        beamai_grpc_server:stop(deps_none_server)
+    end.

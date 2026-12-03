@@ -23,8 +23,9 @@ M0～M11 已完成（M11 = c75dfe4）。下面是全部未完成项，均不排�
 - [x] 接收窗口（1 MiB）与已转发未取上限（1 MiB）做成选项；消息大小上限支持按方法覆盖。
   （[grpc-server.md §11](designs/grpc-server.md)）→ 已实现：选项 `max_recv_window` / `max_pending`；
   `max_recv_message_size` / `max_send_message_size` 给表时按方法（`:path`）或服务名覆盖。
-- [ ] reflection 返回整条依赖链还是只返回请求的文件，做成可配置（目前与 grpc-go 一致：同一流上发过的依赖不再发）。
-  （[grpc-server.md §12](designs/grpc-server.md)）
+- [x] reflection 返回整条依赖链还是只返回请求的文件，做成可配置（目前与 grpc-go 一致：同一流上发过的依赖不再发）。
+  （[grpc-server.md §12](designs/grpc-server.md)）→ 已实现：服务端选项 `reflection => #{deps => all | none}`，
+  `none` 时只回请求的文件；缺省 `all`（与 grpc-go 一致）。
 
 ## 性能
 

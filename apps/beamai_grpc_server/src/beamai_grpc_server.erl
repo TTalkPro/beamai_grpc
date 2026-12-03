@@ -34,7 +34,7 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | `auth` | — | `fun(Peer, Headers) -> ok \| {error, grpc_error()}`，在连接进程里调用 |
 | `http2_opts` | `#{}` | 原样交给 cowboy（窗口大小等），覆盖下面的防洪缺省值 |
 | `health` | `false` | 注册 `grpc.health.v1.Health`，状态见 `beamai_grpc_health` |
-| `reflection` | `false` | 注册 `grpc.reflection.v1` 与 `v1alpha` 的 `ServerReflection`（`bgs_reflection`） |
+| `reflection` | `false` | 注册 `grpc.reflection.v1` 与 `v1alpha` 的 `ServerReflection`（`bgs_reflection`）；也可给 `#{deps => all \| none}`，`none` 时只回请求的文件、不带依赖 |
 
 cowboy 的 HTTP/2 防洪限制按 gRPC 的流量调高了缺省值（cowboy 原来的值在几千 rps 的 unary 下就会触发，
 回 GOAWAY ENHANCE_YOUR_CALM 把正常客户端踢掉）：`max_received_frame_rate` 每秒 100000 帧（cowboy 缺省
@@ -62,6 +62,7 @@ start(Name, Opts) ->
           end,
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
     _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
+    _ = element(1, Res) =:= ok andalso reflection_init(Name, ProtoOpts),
     Res.
 
 -doc """
@@ -74,6 +75,7 @@ stop(Name) ->
     Health = health_enabled(Name),
     _ = Health andalso beamai_grpc_health:shutdown(Name),
     ok = bgs_conn_age:stop(Name),
+    ok = reflection_clear(Name),
     Res = try ranch:suspend_listener(ref(Name)) of
               ok -> ranch:stop_listener(ref(Name));
               {error, not_found} -> {error, not_found}
@@ -102,6 +104,7 @@ start_listener(Name, ProtoOpts, {M, F, A}) ->
     Res = apply(M, F, A),
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
     _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
+    _ = element(1, Res) =:= ok andalso reflection_init(Name, ProtoOpts),
     Res.
 
 %% 连接年龄上限（§12）：每个 server 一个进程，定期扫描连接、到期发 GOAWAY
@@ -118,6 +121,15 @@ conn_age_init(Name, #{beamai_grpc_server := Config}) ->
             ok
     end;
 conn_age_init(_Name, _) -> ok.
+
+%% reflection 的依赖返回方式（all / none），按 server 记在 persistent_term 里
+reflection_init(Name, #{beamai_grpc_server := #{reflection := #{deps := Mode}}}) ->
+    bgs_reflection:set_deps_mode(Name, Mode);
+reflection_init(_Name, _) -> ok.
+
+reflection_clear(Name) ->
+    _ = persistent_term:erase({bgs_reflection, deps, Name}),
+    ok.
 
 health_init(Name, #{beamai_grpc_server := #{health := true, services := Svcs}}) ->
     beamai_grpc_health:init_server(Name, Svcs);
@@ -140,7 +152,8 @@ ref(Name) -> {beamai_grpc_server, Name}.
 listener_args(Name, Opts) ->
     Transport = maps:get(transport, Opts, tcp),
     Health = maps:get(health, Opts, false),
-    Registry = bgs_registry:build(builtin_services(Opts, Health)),
+    Reflection = maps:get(reflection, Opts, false),
+    Registry = bgs_registry:build(builtin_services(Opts, Health, Reflection)),
     Shutdown = maps:get(shutdown_timeout, Opts, 30000),
     Sock = [{port, maps:get(port, Opts, 50051)}]
         ++ case maps:get(ip, Opts, any) of any -> []; Ip -> [{ip, Ip}] end
@@ -151,6 +164,7 @@ listener_args(Name, Opts) ->
                registry => Registry,
                services => lists:usort([S || _ := #{service := S} <- Registry]),
                health => Health,
+               reflection => Reflection,
                unary_interceptors => maps:get(unary_interceptors, Opts, []),
                stream_interceptors => maps:get(stream_interceptors, Opts, []),
                max_recv => maps:get(max_recv_message_size, Opts, bg_frame:default_max_recv()),
@@ -179,7 +193,7 @@ listener_args(Name, Opts) ->
     {Transport, TransOpts, ProtoOpts#{beamai_grpc_server => Config}}.
 
 %% health / reflection 加进服务表（两种写法统一成 map）
-builtin_services(Opts, Health) ->
+builtin_services(Opts, Health, Reflection) ->
     Services = case maps:get(services, Opts) of
                    L when is_list(L) -> maps:from_list([{Svc, #{module => M, pb => Pb}}
                                                         || M <- L, {Pb, #{name := Svc}} <- [bgs_registry:bhvr_of(M)]]);
@@ -189,11 +203,15 @@ builtin_services(Opts, Health) ->
             true -> #{<<"grpc.health.v1.Health">> => #{module => beamai_grpc_health, pb => grpc_health_v1_health_pb}};
             false -> #{}
         end,
-    R = case maps:get(reflection, Opts, false) of
+    R = case Reflection of
             true -> #{<<"grpc.reflection.v1.ServerReflection">> =>
                           #{module => bgs_reflection, pb => grpc_reflection_v1_reflection_pb},
                       <<"grpc.reflection.v1alpha.ServerReflection">> =>
                           #{module => bgs_reflection, pb => grpc_reflection_v1alpha_reflection_pb}};
+            Map when is_map(Map) -> #{<<"grpc.reflection.v1.ServerReflection">> =>
+                                         #{module => bgs_reflection, pb => grpc_reflection_v1_reflection_pb},
+                                     <<"grpc.reflection.v1alpha.ServerReflection">> =>
+                                         #{module => bgs_reflection, pb => grpc_reflection_v1alpha_reflection_pb}};
             false -> #{}
         end,
     maps:merge(maps:merge(H, R), Services).

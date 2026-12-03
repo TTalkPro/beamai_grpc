@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 服务端选项 `reflection` 可以给 `#{deps => all | none}`：`none` 时 reflection 只回请求的文件、不带传递依赖
+  （缺省 `all`，与 grpc-go 一致）。
 - 服务端连接年龄上限：`max_connection_age`（毫秒）与 `max_connection_age_grace`（`MAX_CONNECTION_AGE` / `MAX_CONNECTION_AGE_GRACE`）。每个 server 一个进程定期扫描连接，到期（±10% 抖动）用 `sys:terminate/3` 让 cowboy 走优雅 GOAWAY，宽限期到了还没结束就杀掉；已开着的流照常跑完（`bgs_conn_age`）。
 - 服务端选项：`max_recv_window`（每流接收窗口，缺省 1 MiB）、`max_pending`（已转发未取上限，缺省 1 MiB）；`max_recv_message_size` / `max_send_message_size` 可以给一张表，按方法（`:path`）或服务名覆盖上限。
 - 性能：常见 content-type（`application/grpc`、`application/grpc+proto`、`application/grpc+json`）与 subtype（`proto` / `json`）走快速路径，不再每个 RPC 都 `string:lowercase`；`grpc-accept-encoding` 的值缓存在 persistent_term；服务端的固定响应头每个流只算一次；收请求头时先判保留键再判键是否合法。

@@ -9,6 +9,8 @@
   消息大小上限支持按方法（`:path`）或服务名覆盖。
 - ☑ 连接进程开销里本仓能改的那部分：常见 content-type / subtype 快速路径、`grpc-accept-encoding`
   缓存、固定响应头每个流只算一次、metadata 保留键先判。
+- ☑ reflection 的依赖返回方式可配：服务端选项 `reflection => #{deps => all | none}`（`none` 只回请求的文件），
+  缺省 `all`（与 grpc-go 一致）。
 
 - ☐ records / native records 消息格式（`{msg_format, records | native_records}`）。
 - ☐ grpc-web（PROTOCOL-WEB.md），以 cowboy 中间层的形式实现。

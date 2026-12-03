@@ -197,7 +197,8 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
   Watch 订阅用 monitor 清理。`stop/1` 先置 NOT_SERVING 并让 Watch 流以 `unavailable` 结束，再停监听，
   不拖住优雅停机；`child_spec/2` 起监听后再设初始状态（包了一层 `start_listener/3`）。
 - reflection 的数据来自 `bpb_descriptor`，覆盖已加载的全部生成模块，不只本 server 的服务。返回文件时请求的
-  文件在前且总是发，同一个流上发过的依赖不再发（与 grpc-go 一致，§9 的“可配置”没有做）。
+  文件在前且总是发，同一个流上发过的依赖不再发（与 grpc-go 一致）。依赖是否一起发可配：
+  服务端选项 `reflection => #{deps => all | none}`（`none` 只回请求的文件），缺省 `all`。
 - 验收：`bgs_builtin_SUITE`（13 例）；`scripts/check-grpcurl.sh` 用 grpcurl v1.9.3（docker）跑 list、describe、
   JSON 调用、health Check。
 

@@ -21,7 +21,7 @@ moduledoc，流 API 见 `bgs_stream_ref`，调用上下文见 `bgs_ctx`。四种
 - `health => true`：`grpc.health.v1.Health`（Check / List / Watch）。启动时整个 server 与各服务为 SERVING，
   `beamai_grpc_health:set_status/3` 修改，停机时先全部置为 NOT_SERVING；
 - `reflection => true`：`grpc.reflection.v1` 与 `v1alpha` 的 `ServerReflection`，grpcurl 的 `list` / `describe`
-  可用（`scripts/check-grpcurl.sh`）。
+  可用（`scripts/check-grpcurl.sh`）。也可以给 `#{deps => all | none}`，`none` 时只回请求的文件、不带传递依赖。
 
 与 grpc-go 的差异：keepalive 只支持 `max_connection_idle`；不做服务端主动 PING、ping strike
 （评估见设计 §12）。连接年龄上限 `MAX_CONNECTION_AGE` / `MAX_CONNECTION_AGE_GRACE` 已实现：
