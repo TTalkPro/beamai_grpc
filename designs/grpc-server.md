@@ -1,0 +1,154 @@
+# beamai_grpc_server：gRPC 服务端设计（cowboy）
+
+状态：草案（2026-12-02）
+上级：[00-overview.md](00-overview.md)，公共部分见 [grpc-common.md](grpc-common.md)
+
+## 1. 架构
+
+```
+cowboy listener (ranch)  ── protocols => [http2]
+  └─ cowboy_http2 连接进程（每连接一个）
+       └─ bgs_stream（自定义 cowboy_stream 处理器，跑在连接进程里，每个流一个状态）
+            └─ handler 进程（每个 RPC 一个，spawn 出来；运行用户 callback）
+```
+
+- **为什么不用普通 cowboy handler**：要拿到原始 DATA 字节自己拆帧，要用 `{flow, N}` 自己补接收窗口（做背压），要在 RST_STREAM 时拿到 `terminate/3` 回调去取消 handler。`cowboy_stream` 这几样都能做到，普通 handler 只能用 `read_body`。
+- `bgs_stream` 运行在**连接进程**里，必须轻量：只做拆帧、解码调度、发命令。耗时的反序列化和用户逻辑都放在 handler 进程。消息解码在 handler 进程里做，连接进程只负责拆帧。
+- handler 进程用 `{spawn, Pid, Shutdown}` 命令登记给 cowboy，由 cowboy 负责在流结束时清理（关闭超时缺省 5 s，可配置）。
+
+## 2. 启动与配置
+
+```erlang
+beamai_grpc_server:start(Name, #{
+    transport => tcp | tls,
+    port => 50051, ip => any,
+    tls_opts => [...],                        % tls 时必填；ALPN 由 cowboy 自动设为 h2
+    services => #{<<"helloworld.Greeter">> => #{module => greeter_impl,
+                                                 pb => helloworld_pb}},
+    %% 或简写：services => [greeter_impl]，模块需导出 '$grpc_service'/0（生成的 bhvr 提供）
+    unary_interceptors => [...], stream_interceptors => [...],
+    max_recv_message_size => 4194304, max_send_message_size => infinity,
+    compression => [<<"gzip">>, <<"deflate">>],
+    max_concurrent_streams => 100,
+    keepalive => #{min_recv_ping_interval_without_data => 300000, ...},   % 见 §7
+    http2_opts => #{...},                     % 透传给 cowboy，如窗口大小
+    health => true, reflection => true,       % 自动注册内置服务
+    auth => fun((Peer, Headers) -> ok | {error, grpc_error()})
+}) -> {ok, pid()}.
+
+beamai_grpc_server:stop(Name) -> ok.          % 优雅停机，见 §8
+beamai_grpc_server:child_spec(Name, Opts).    % 嵌进宿主自己的监督树
+```
+
+- 服务注册表在启动时建好，放进 `persistent_term`，键为 `{bgs, Name}`，值为 `#{Path => MethodEntry}`。按 `:path` 的二进制直接查，不用原子。
+- `MethodEntry` 包含 callback 模块、函数名（`erlang_name`）、输入输出类型、流标志、编解码模块、单方法覆盖的上限。
+- 生成的 bhvr 里列出的方法，实现模块没导出的：启动时打警告，调用时回 `unimplemented`。
+
+## 3. 请求处理流程
+
+1. `init/3`：
+   - 校验 `:method` 必须是 POST，否则回 HTTP 405。
+   - 校验 `content-type` 是 `application/grpc` 或 `application/grpc+xxx`，否则回 HTTP 415；`+xxx` 要有已注册的编解码器，否则回 unimplemented。
+   - 校验 `te: trailers`。缺失时 cowboy 发不出 trailers，所以回 HTTP 400 加 Trailers-Only，状态为 internal。
+   - 查路径，查不到就用 Trailers-Only 回 unimplemented。
+   - 解析 `grpc-timeout`，算出 deadline；解析 `grpc-encoding`，不支持的算法回 unimplemented。
+   - 调用 `auth`。
+   - 解析 metadata，`-bin` 值做 base64 解码。
+   - spawn handler 进程，启动 deadline 定时器。
+2. `data/4`：
+   - 用 `bg_frame` 拆帧，把完整消息转发给 handler（消息体尚未解码）。
+   - 背压：handler 侧每消费一条消息就 ack 一次；`bgs_stream` 在已转发未消费的数据超过阈值（缺省 1 MiB）之前，持续用 `{flow, N}` 补窗口，超过就停止补，让 HTTP/2 流控把发送方顶住。
+   - END_STREAM 时通知 handler：`eos`。
+3. `info/3`：处理 handler 发来的消息，转成 cowboy 命令：
+   - `{send_headers, Md}` → `{headers, 200, H}`，只能发一次；第一条消息发出前如果还没发过，自动补发。
+   - `{send_msg, Bin, Opts}` → `{data, nofin, Frame}`；Bin 已经在 handler 进程里编码好，并按需压缩。
+   - `{finish, Status, Md}`：如果已经发过 headers，发 `{trailers, T}`；否则合成 Trailers-Only（`{response, 200, H, <<>>}`）。
+   - cowboy 的 `{alarm, stream_buffer_full | connection_buffer_full, on | off}` 用来实现发送方向的背压，做法与 `cowboy_stream_h` 相同：告警打开时暂停对 handler 的 send ack。
+     - 风险：这个告警事件 cowboy 没有写进文档，见 §10。
+   - deadline 定时器到期：杀掉 handler（退出原因 `{shutdown, deadline_exceeded}`），回 deadline_exceeded。
+4. `terminate/3`（含客户端 RST_STREAM、连接断开）：如果 handler 还活着，发 `{grpc_cancel, Reason}` 并 `exit(Pid, {shutdown, cancelled})`，同时清理定时器。
+
+## 4. 用户 callback（生成的 bhvr）
+
+```erlang
+%% unary
+-callback say_hello(Req :: map(), Ctx :: bgs_ctx:t()) ->
+    {ok, Resp :: map(), Ctx :: bgs_ctx:t()} | {ok, Resp :: map()} | {error, grpc_error()}.
+
+%% server streaming
+-callback list_features(Req :: map(), Stream :: bgs_stream_ref:t()) ->
+    ok | {error, grpc_error()}.
+
+%% client streaming
+-callback record_route(Stream :: bgs_stream_ref:t()) ->
+    {ok, Resp :: map(), bgs_stream_ref:t()} | {error, grpc_error()}.
+
+%% bidi
+-callback route_chat(Stream :: bgs_stream_ref:t()) ->
+    ok | {error, grpc_error()}.
+```
+
+流句柄 API（在 handler 进程里调用）：
+
+```erlang
+bgs_stream_ref:recv(Stream [, Timeout]) -> {ok, Msg, Stream} | eos | {error, cancelled | deadline_exceeded}.
+bgs_stream_ref:send(Stream, Msg [, Opts]) -> ok | {error, cancelled}.   % 阻塞直到 ack，带背压
+bgs_stream_ref:send_headers(Stream, Md) -> ok.
+bgs_stream_ref:set_trailers(Stream, Md) -> Stream.
+bgs_stream_ref:ctx(Stream) -> bgs_ctx:t().
+```
+
+- 与 grpcbox 的区别：
+  - client-streaming 和 bidi 改为**拉模式**（`recv`），不再往邮箱里推 `{Ref, Msg}`；拉模式可以自然地形成背压。
+  - 流句柄是一个不可变 map，只在 handler 进程内部有效，不跨进程传递。
+- `bgs_ctx`：取 deadline、剩余时间、peer（ip、port、TLS 证书）、请求 metadata、方法信息；设置响应头 / trailers metadata；`cancelled/1` 用来检查是否已被取消（非阻塞）。
+- **错误**：
+  - callback 返回 `{error, #{status, message, details, trailers}}`，或者 `throw({grpc_error, Err})`，按指定状态结束。
+  - 其它崩溃回 `unknown`，message 只写"internal error"，不把崩溃原因泄露给客户端；同时写一条 logger 日志并发 telemetry exception 事件。
+  - 用户代码可以返回任意状态码。statuscodes.md 里"库不应生成"的清单只约束本库自己产生的错误。
+
+## 5. 编解码与压缩
+
+- 解码在 handler 进程里做，用 `MethodEntry` 里的编解码器（缺省是生成模块的 `decode_msg/2`）。
+- 回包压缩算法：从请求的 `grpc-accept-encoding` 和服务端支持的算法取交集。服务端偏好由 `compression` 列表的顺序决定；可以用 `bgs_ctx:set_compression/2` 逐 RPC 覆盖。
+- 响应头带 `grpc-accept-encoding`。
+
+## 6. 拦截器
+
+- unary：`fun(Req, Ctx, Info, Next)`。Next 就是调用用户 callback。
+- 流：`fun(Stream, Ctx, Info, Next)`。拦截器可以给 Stream 包上 `#{on_send => F, on_recv => G}`，`bgs_stream_ref:send/recv` 会依次调用这些钩子。这样就能看到每条消息，修正了 grpcbox 里 `create_send_fun` 的 bug。
+- 链的执行顺序：配置列表里第一个拦截器在最外层。
+
+## 7. keepalive / 连接管理
+
+cowboy 有的：自动回 PING ACK、`idle_timeout`、`inactivity_timeout`、`max_received_frame_rate`、`max_cancel_stream_rate`、优雅 GOAWAY。
+
+cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁时回 GOAWAY ENHANCE_YOUR_CALM）、MAX_CONNECTION_AGE / MAX_CONNECTION_IDLE。
+
+方案：
+1. **第一版**：把 `keepalive.min_recv_ping_interval_without_data` 映射到 cowboy 的 `max_received_frame_rate`，做粗略的保护；`max_connection_idle` 映射到 `idle_timeout`。在 README 里写明与 grpc-go 的差异。
+2. **M11 之后**：评估给 cowboy 加一个 `cowboy_http2` 连接级钩子，或者实现自己的连接进程，来补齐 ping strike 和 MAX_CONNECTION_AGE。cowboy 的 `cowboy_http2` 是 `-behaviour` 之外的普通模块，不能直接扩展。先做个原型，再决定是提 PR 给上游还是自己维护 fork。
+
+## 8. 优雅停机
+
+`stop/1`：
+1. `ranch:suspend_listener`，不再接受新连接。
+2. 对每个连接触发 cowboy 的 `initiate_closing`，发 GOAWAY（`goaway_initial_timeout` / `goaway_complete_timeout`）。
+3. 等进行中的 RPC 结束；到了 `shutdown_timeout`（缺省 30 s）还没结束的，以 `unavailable` 结束。
+4. `ranch:stop_listener`。
+
+## 9. 内置服务
+
+| 服务 | 要点 |
+|---|---|
+| `grpc.health.v1.Health` | `check` / `watch` / `list`（List 是较新的方法，以 grpc-proto 里的 health.proto 为准）。<br>状态表放在 ets，`beamai_grpc_health:set_status(Server, Service, serving \| not_serving \| service_unknown)` 修改，`watch` 订阅变化（每个 watch 流一个订阅，状态变化时推送）。<br>空服务名表示整个 server。停机时所有服务置为 NOT_SERVING。 |
+| `grpc.reflection.v1.ServerReflection` 与 `v1alpha` | 双向流。四类请求都要实现：`file_by_filename`、`file_containing_symbol`、`file_containing_extension`、`all_extension_numbers_of_type`，以及 `list_services`。<br>数据来自 `bpb_descriptor`，只覆盖已注册服务的 proto 及其传递依赖。返回 file 时带上依赖链，或只返回请求的那个文件（可配置，grpc-go 返回整条依赖链）。 |
+
+## 10. 风险
+
+| 项 | 处理 |
+|---|---|
+| cowboy 的 `{alarm, _, on/off}` 是内部事件 | 锁定 cowboy 版本；加回归测试（发送大量数据时确认 handler 被阻塞）；升级 cowboy 前先跑这个测试 |
+| 请求方向的 trailers cowboy 不支持 | gRPC 不使用，忽略 |
+| 服务端不能主动发 RST_STREAM CANCEL | 一律走 trailers，规范允许 |
+| 连接进程里做拆帧 | 大消息拆帧只是拼二进制，开销可接受；解码移到 handler 进程，基准见 M11 |

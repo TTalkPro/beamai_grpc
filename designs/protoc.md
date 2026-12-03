@@ -1,0 +1,352 @@
+# beamai_protoc：.proto 编译器设计
+
+状态：草案（2026-12-02）
+上级：[00-overview.md](00-overview.md)
+
+## 1. 原则
+
+- **从零实现，参照 gpb 的结构，不复制代码**。值得参照的有：手写递归下降语法器、按职责拆分的代码生成模块（编码 / 解码 / 合并 / 校验 / 内省 / JSON）、内省 API 的形态。
+- **以 `descriptor.proto` 为准**：内部 IR 就是 FileDescriptorProto 的结构，再附加解析后的特性。protoc 能输出的 descriptor，我们都能输出同样的内容，这样才能逐字段对拍。
+- **语义只看特性，不看 syntax**：proto2/proto3 在特性解析阶段换算成等价的特性集。之后的校验和代码生成只读解析后的特性，不再判断 `syntax`。
+- **错误要全**：一次编译尽量收集全部错误，统一格式为 `file:line:col: error|warning: message`。
+- **支持窗口**：最低 `EDITION_PROTO2`，最高 `EDITION_2024`。`EDITION_2026` 和 `EDITION_UNSTABLE` 只在打开 `experimental_editions` 选项后才接受。
+
+## 2. 流水线与模块
+
+```
+.proto 文本
+  │ bpc_scan            词法：token 流，带 {Line, Col}
+  ▼
+  │ bpc_parse           递归下降：每个文件一棵 AST
+  ▼
+  │ bpc_imports         import 图：查找路径、public/weak/option、成环检测
+  ▼
+  │ bpc_symbols         符号表：全限定名 → 定义；重名检测
+  │ bpc_resolve         类型引用解析（C++ 作用域规则）；extend 目标；可见性（2024）
+  ▼
+  │ bpc_options         选项解释：内置选项 + 自定义选项（扩展），聚合值解析
+  │ bpc_textfmt         text format 子集（只服务聚合值）
+  ▼
+  │ bpc_features        特性解析：edition 缺省值 → 逐级继承合并
+  ▼
+  │ bpc_validate        语义校验（§6）
+  ▼
+  │ bpc_ir              生成 IR：FileDescriptorProto 形态的 map + resolved features
+  ▼
+  │ bpc_gen_erl         代码生成总控：module / hrl
+  │   bpc_gen_types       -type 声明
+  │   bpc_gen_encode      编码
+  │   bpc_gen_decode      解码
+  │   bpc_gen_merge       合并
+  │   bpc_gen_verify      校验（可选）
+  │   bpc_gen_json        JSON 编解码
+  │   bpc_gen_introspect  内省、descriptor、服务元数据
+  ▼
+.erl / .hrl
+```
+
+对外接口模块是 `beamai_protoc`，见 §9。模块前缀用 `bpc_`，比 app 全名短。
+
+## 3. 词法（bpc_scan）
+
+- token 种类：`{ident, Pos, Bin}`、`{int, Pos, Int, Text}`（十进制、八进制、十六进制，原文保留，用来报 "数值超范围"）、`{float, Pos, Float | inf | nan, Text}`、`{str, Pos, Bin}`（转义已展开：`\a\b\f\n\r\t\v\\\'\"`、八进制、`\xHH`、`\uXXXX`、`\UXXXXXXXX`）、`{sym, Pos, Char}`。
+- 相邻字符串字面量按规范拼接（`"a" "b"`）。
+- 注释：`//` 和 `/* */` 都保留在旁路，用来生成 `SourceCodeInfo`（`leading_comments` / `trailing_comments` / `leading_detached_comments`）。第一版只用于 `-doc`，不输出 SourceCodeInfo。
+- 输入必须是 UTF-8。BOM 跳过。
+
+## 4. 语法（bpc_parse）
+
+### 4.1 覆盖面
+
+| 语法 | proto2 | proto3 | 2023 | 2024 |
+|---|---|---|---|---|
+| `syntax = "..."` / `edition = "..."` | ✓ | ✓ | edition | edition |
+| `import` / `import public` | ✓ | ✓ | ✓ | ✓ |
+| `import weak` | ✓ | ✓ | ✓ | ✗（报错） |
+| `import option` | ✗ | ✗ | ✗ | ✓ |
+| `required` | ✓ | ✗ | ✗（改用 `features.field_presence = LEGACY_REQUIRED`） | ✗ |
+| `optional` 标签 | ✓ | ✓（显式存在性） | ✗ | ✗ |
+| `group` | ✓ | ✗ | ✗（改用 `DELIMITED`） | ✗ |
+| `[default = ...]` | ✓ | ✗ | ✓ | ✓ |
+| `extensions` / `extend` | ✓ | 只能 extend 自定义选项 | ✓ | ✓ |
+| `reserved` 名字 | 字符串 | 字符串 | 标识符 | 标识符 |
+| `export` / `local` | ✗ | ✗ | ✗ | ✓ |
+| `option features.x = ...` | ✗ | ✗ | ✓ | ✓ |
+| map / oneof / enum / service / stream | ✓ | ✓ | ✓ | ✓ |
+| extension declarations（`extensions 4 to 1000 [declaration = {...}]`） | ✓ | — | ✓ | ✓ |
+
+语法器只负责把四种写法都解析成同一棵 AST，并对"这种语法不允许该写法"给出带位置的错误。语法表直接照抄 `reference/protobuf/*-spec.md` 的 EBNF。
+
+### 4.2 AST
+
+用 map 表示，每个节点都带 `pos => {Line, Col}`：
+
+```erlang
+#{kind => file, name => <<"foo/bar.proto">>,
+  syntax => proto2 | proto3 | {edition, 2023 | 2024 | 2026 | unstable},
+  package => <<"foo.bar">> | undefined,
+  imports => [#{path, modifier => none | public | weak | option, pos}],
+  options => [Opt], defs => [Def]}
+
+Def :: #{kind => message, name, visibility => default | export | local,
+         fields, oneofs, nested, enums, extensions, extension_ranges,
+         reserved_ranges, reserved_names, options, pos}
+     | #{kind => enum, name, visibility, values, reserved_ranges, reserved_names, options, pos}
+     | #{kind => service, name, methods, options, pos}
+     | #{kind => extend, extendee, fields, pos}
+
+Field :: #{kind => field, name, number, label => none | optional | required | repeated,
+           type => {scalar, int32 | ...} | {ref, <<"Name">>} | {map, K, V} | {group, Message},
+           options, pos}
+Opt   :: #{name => [{simple, <<"a">>} | {ext, <<"foo.bar">>}], value => Value, pos}
+Value :: {ident, Bin} | {int, I} | {float, F} | {str, Bin} | {bool, B} | {aggregate, TextFmtAst}
+```
+
+map 字段在 AST 里保持 `{map, K, V}`，到 IR 阶段才展开成合成的 `XxxEntry` 消息，与 protoc 一致。group 同理，展开成嵌套消息加 `TYPE_GROUP` 字段。
+
+## 5. 中端
+
+### 5.1 import（bpc_imports）
+
+- 查找路径：先 `-I` 列表，再看内置的 `beamai_protobuf/priv/proto`（WKT、descriptor.proto、`google/rpc/*`）。路径解析后要规范化，同一个文件只编一次。
+- 规则：
+  - 直接依赖的符号可见。
+  - `import public` 往外传递：A import B，B import public C，则 A 也能看到 C。
+  - `import option` 的符号**只能用在选项里**，不能当字段类型。
+  - `import weak` 只在 2024 之前接受，当作普通 import 处理。
+- 成环报错，并给出环路径。
+- 未使用的 import 报警告（protoc 也是这样）。
+
+### 5.2 名字解析（bpc_symbols / bpc_resolve）
+
+- 符号表的键是全限定名（不带前导点），值是 `{Kind, File, AstPath}`。包名的每一级也登记为 package 符号，用于冲突检测。
+- 类型引用解析按 protoc 的 C++ 作用域规则：
+  - 以 `.` 开头是绝对名。
+  - 否则从最内层作用域往外逐层找**第一段**名字；找到后，剩下的部分必须在它下面解析成功，失败就报错，不再往外层继续找。这是 protoc 的行为，gpb 没做对。
+  - 字段类型只能解析到 message 或 enum。
+- `extend` 的目标必须是 message，扩展号必须落在目标的 `extensions` 范围里。如果目标有 declaration，名字和类型要与 declaration 一致。
+- Edition 2024 符号可见性：按 `default_symbol_visibility`（缺省 `EXPORT_TOP_LEVEL`）和 `export` / `local` 关键字算出每个 message、enum 是否导出；跨文件引用 `local` 符号报错；`STRICT` 下嵌套类型不可 export（有一个特例：`message { enum {} reserved 1 to max; }`）。
+
+### 5.3 选项解释（bpc_options / bpc_textfmt）
+
+与 protoc 的 OptionInterpreter 对应：
+
+1. 选项名第一段是 `(ext)` 时，按扩展解析：扩展的 extendee 必须是对应的 `*Options` 消息，比如字段选项要求 `google.protobuf.FieldOptions`。
+2. 内置选项（`packed`、`deprecated`、`json_name`、`default`、`map_entry`、`features.*`、`retention`、`targets` 等）按 descriptor.proto 里 `*Options` 的字段定义做类型检查。
+3. 点分路径（`(foo).bar.baz = 1`）逐段下钻到子消息字段。
+4. 聚合值 `{ a: 1 b: [2, 3] c { d: "x" } }` 用 text format 子集解析：标量、枚举名、嵌套消息、列表、`[ext.name]` 扩展键、`Any` 的展开形式 `[type.googleapis.com/x.Y] { ... }`。
+5. 解释后的结果按 `*Options` 消息结构存成 map；无法识别的扩展原样保留成 `uninterpreted_option`。
+
+`default` 和 `json_name` 是伪选项：存进 FieldDescriptorProto 的 `default_value` / `json_name`，不进 options。
+
+**选项保留策略（retention）**：`RETENTION_SOURCE` 的选项在生成的运行时 descriptor 里要剥掉（protoc 对 runtime descriptor 也这么做）；对拍时用 protoc 的 `--retain_options` 产出完整版本来比。
+
+### 5.4 特性解析（bpc_features）
+
+**缺省值表**：不手写，由编译器读 `descriptor.proto` 里 `FeatureSet` 每个字段的 `edition_defaults` 和 `feature_support` 现场算出 FeatureSetDefaults，自定义特性（扩展 `FeatureSet` 的消息）也走同一套机制。这样 protobuf 上游增加特性时，只需要更新内置的 descriptor.proto。
+
+**proto2 / proto3 换算成等价特性**（按 editions 文档里的 legacy 映射）：
+
+| 源写法 | 换算 |
+|---|---|
+| 文件 `syntax = "proto2"` | edition = `EDITION_PROTO2` 的缺省值（EXPLICIT、CLOSED、EXPANDED、NONE、LENGTH_PREFIXED、LEGACY_BEST_EFFORT） |
+| 文件 `syntax = "proto3"` | edition = `EDITION_PROTO3` 的缺省值（IMPLICIT、OPEN、PACKED、VERIFY、ALLOW） |
+| proto2 `required` | 字段 `field_presence = LEGACY_REQUIRED` |
+| proto2 `group` | 字段 `message_encoding = DELIMITED` |
+| `[packed = true/false]`（proto2 / proto3） | 字段 `repeated_field_encoding = PACKED/EXPANDED` |
+| proto3 `optional` | 字段 `field_presence = EXPLICIT`，并合成 oneof（`proto3_optional = true`） |
+
+**继承链**：
+
+```
+file
+ ├─ message ─┬─ field
+ │           ├─ oneof ── field（oneof 里的字段从 oneof 继承）
+ │           ├─ nested message / enum（递归）
+ │           └─ extension（从定义它的作用域继承，不从 extendee 继承）
+ ├─ enum ── enum value
+ ├─ extension（顶层）
+ └─ service ── method
+```
+
+每一级 = 父级 resolved 值 ⊕ 本级显式写的 `features`。合并规则和 protobuf 的 MergeFrom 一致：本级写了的字段覆盖父级，子消息逐字段合并。
+
+**校验**（解析阶段）：
+- 特性的 `targets` 必须包含当前元素类型。
+- `edition_introduced` 晚于文件 edition，或 `edition_removed` 不晚于文件 edition 时报错；`edition_deprecated` 报警告。
+- `field_presence` 不能写在 repeated、oneof 成员、extension 字段上。
+- `IMPLICIT` 不能配 `default`；`IMPLICIT` 字段不能是 message 类型。
+- `LEGACY_REQUIRED` 只能写在 2023 及以后的文件里。
+- `DELIMITED` 只对 message 字段有效，map 值另有规则。
+- `enum_type = CLOSED` 的枚举不能用在 `IMPLICIT` 字段上。
+- 2026 才有的特性（`enforce_proto_limits`、`STYLE2026`、`STRICT`）在非实验模式下报"edition 不支持"。
+
+**派生出的帮助属性**（写进 IR，供代码生成使用；与 implementation.md 里的 helper 一一对应）：
+- `has_presence`：repeated 为 false；message、extension、oneof 字段为 true；其余字段在 `field_presence =/= IMPLICIT` 时为 true。
+- `is_required`
+- `is_packed`：repeated 字段，标量数值类型，且 `repeated_field_encoding = PACKED`。
+- `requires_utf8_validation`：string 类型，且 `utf8_validation = VERIFY`。map 的 key 和 value 也按此规则判断。
+- `is_delimited`：message 字段，且 `message_encoding = DELIMITED`，map 字段除外。
+- `enum_closed`
+- `json_format`
+
+## 6. 语义校验（bpc_validate）
+
+照 protoc 的 DescriptorBuilder 列出、逐条实现（每条一个测试）：
+
+- 字段号：1..536870911，避开 19000–19999，消息内不重复，不与 reserved 或 extension 范围冲突。
+- 字段名：不重复，不与 reserved 名冲突；JSON 名（缺省驼峰或 `json_name`）冲突，在 `json_format = ALLOW` 时报错，`LEGACY_BEST_EFFORT` 时报警告。
+- 枚举：
+  - open 枚举的第一个值必须是 0。
+  - 值不重复，除非设置了 `allow_alias`；设置了 `allow_alias` 就必须真有别名。
+  - 同一作用域的枚举值名不能冲突（C++ 作用域规则：枚举值属于外层作用域）。
+- oneof：不能包含 repeated 或 map 字段。
+- map：key 不能是 float、double、bytes、message、enum；map 不能是 repeated，也不能放进 oneof。
+- `default`：类型要匹配；enum 的 default 必须是已定义的值；message 字段不能有 default。
+- extension：不能是 required；message_set_wire_format 的扩展必须是 optional message。
+- service：输入、输出类型必须是 message；方法名不重复。
+- `enforce_naming_style`（2024 起缺省 `STYLE2024`）：消息、枚举、服务名用 TitleCase；字段用 snake_case；枚举值用 UPPER_SNAKE；包名小写点分。违反就报错，可以在文件或元素级改成 `STYLE_LEGACY` 关掉。
+- Edition 2024 删除的内容：`ctype` 字段选项、`java_multiple_files` 文件选项、`weak` import，出现即报错。
+
+## 7. IR（bpc_ir）
+
+IR 是对 descriptor 的直接映射：
+
+```erlang
+#{file := #{name, package, dependency, public_dependency, weak_dependency,
+            option_dependency,             % 2024
+            message_type, enum_type, service, extension,
+            options, syntax, edition},     % 与 FileDescriptorProto 同名同义
+  resolved := #{FullName => #{features := FeatureSetMap,
+                              has_presence, is_packed, ...}}}
+```
+
+- 字段名用原子，全部按 descriptor.proto 的 snake_case 命名。值和 protoc 输出的 descriptor 完全对应：类型名带前导点，`label` / `type` 用枚举原子（`'TYPE_INT32'`）。
+- map 展开成 `XxxEntry` 消息（`options.map_entry = true`），group 展开成嵌套消息加 `TYPE_GROUP`。2023 及以后，DELIMITED 字段的 type 也写 `TYPE_GROUP`，与 protoc 一致。
+- proto3 optional 合成的 oneof 名是 `_<field>`，冲突时前面加 `X`，规则与 protoc 一致。
+- IR 可以直接用 `google_protobuf_descriptor_pb:encode_msg/2` 编成 `FileDescriptorProto` 二进制：
+  - 用于 reflection 和 `Any` 解析；
+  - 对拍时与 `protoc --descriptor_set_out --retain_options`（不带 `--include_source_info`）的输出逐字段比较，而不是逐字节比较（字段顺序和未知字段可能不同）。
+
+## 8. 代码生成（bpc_gen_*）
+
+### 8.1 输出形态
+
+- 每个 `.proto` 生成一个模块，名字是 `<文件基名>_pb`，例如 `helloworld.proto` → `helloworld_pb`。
+  - 选项 `{module_name_prefix, P}` / `{module_name_suffix, S}` 可以改前后缀。
+  - 选项 `{module_name, by_package}` 改用包名生成：`foo.bar` → `foo_bar_pb`。
+  - 不同目录下的同名文件冲突时，编译器报错，并提示用 `by_package`。
+- 同时生成一个 `.hrl`，只包含 `-type` 和枚举宏，供下游 `-include_lib`。records 格式留到 M12。
+- 代码用 `erl_syntax` 构造，`erl_prettypr` 打印成可读的 `.erl`。生成的代码不用 parse transform，dialyzer 可以直接分析，每个函数都有 `-spec`。
+
+### 8.2 消息表示（第一版只做 maps）
+
+| protobuf | Erlang |
+|---|---|
+| int32/sint32/sfixed32/int64/... | `integer()` |
+| float/double | `float() \| infinity \| '-infinity' \| nan` |
+| bool | `boolean()` |
+| string | `unicode:unicode_binary()`（用 binary，不用 list） |
+| bytes | `binary()` |
+| enum | 已知值用原子（`'FOO_BAR'`）；open 枚举的未知值用 `integer()` |
+| message | `map()`（不带类型标签） |
+| repeated | `list()` |
+| map<K,V> | `#{K => V}` |
+| oneof | 以 oneof 名为键，值为 `{FieldName, Value}`；可选 `{oneof, flat}` 改成平铺 |
+| 显式存在性字段（未设置） | map 里没有这个键 |
+| 隐式存在性字段（未设置） | 编码时等同零值；解码时总是填零值 |
+| 未知字段 | 键 `'$unknown'`，值为原始字节 `binary()`；选项 `preserve_unknown` 缺省为 true |
+| 扩展 | 键 `'$extensions'`，值为 `#{FieldNumber => Value}`，由扩展注册表编解码（见运行时设计） |
+
+字段名原子用 `.proto` 原名，不做大小写转换。
+
+### 8.3 生成模块的 API
+
+```erlang
+%% 消息
+encode_msg(Msg, MsgName) -> iodata().          % MsgName :: 'pkg.Message'
+encode_msg(Msg, MsgName, Opts) -> iodata().    % Opts: deterministic（map 按 key 排序）
+decode_msg(Bin, MsgName) -> map().
+decode_msg(Bin, MsgName, Opts) -> map().       % Opts: max_depth、discard_unknown
+merge_msgs(A, B, MsgName) -> map().
+verify_msg(Msg, MsgName) -> ok | {error, {Path, Reason}}.   % Path 为字段路径
+to_json(Msg, MsgName [, Opts]) -> json:encode_value().
+from_json(Term, MsgName [, Opts]) -> map().
+
+%% 内省
+file_name() -> <<"helloworld.proto">>.
+package() -> <<"helloworld">>.
+message_names() -> ['helloworld.HelloRequest', ...].
+enum_names() / enum_symbol(Enum, Int) / enum_value(Enum, Atom).
+descriptor() -> binary().                      % 序列化的 FileDescriptorProto（运行时保留级）
+dependencies() -> [Module].                    % 依赖 .proto 对应的模块
+services() -> [ServiceDef].
+service(<<"helloworld.Greeter">>) -> ServiceDef.
+
+ServiceDef :: #{name := <<"helloworld.Greeter">>,
+                methods := [#{name := <<"SayHello">>,
+                              erlang_name := say_hello,
+                              path := <<"/helloworld.Greeter/SayHello">>,
+                              input := 'helloworld.HelloRequest',
+                              output := 'helloworld.HelloReply',
+                              input_stream := boolean(),
+                              output_stream := boolean(),
+                              idempotency := 'IDEMPOTENCY_UNKNOWN' | ...,
+                              options := map()}]}
+```
+
+- 消息名用全限定名原子（`'pkg.Msg'`）。这些原子都是编译期已知的，不会泄漏。
+- 生成模块的 `on_load` 不做事。类型注册由 beamai_protobuf 在首次按名查找时惰性完成（见运行时设计），这样避免 `on_load` 的各种坑。
+
+### 8.4 编码 / 解码代码的形态
+
+- **编码**：每个消息一个 `e_msg_<id>/2` 函数，按字段号升序输出 iolist。
+  - 显式存在性的字段：map 里有键才写。
+  - 隐式存在性的字段：值不等于零值才写；浮点 `-0.0` 要写。
+  - packed 字段：先编成二进制，再加长度前缀。
+  - DELIMITED 字段：START_GROUP + 内容 + END_GROUP。
+  - 未知字段原样附在末尾。
+- **解码**：每个消息一个二进制匹配循环 `d_msg_<id>(Bin, Acc)`。
+  - 字段号和 wire type 都编译成 `case` 子句。
+  - 同一个字段既接受 packed，也接受 expanded（规范要求）。
+  - 已知字段号但 wire type 对不上（例如 DELIMITED 字段收到长度前缀）时，按未知字段处理，与 C++ / upb 一致，以 conformance 结果为准。
+  - closed 枚举遇到未知值时，把整个字段原样放进 `'$unknown'`（gpb 没做）。
+  - `requires_utf8_validation` 为真时做 UTF-8 校验，失败抛 `{invalid_utf8, Field}`。
+  - 嵌套深度上限缺省 100。
+  - 重复出现的 singular message 字段做合并；重复出现的 singular 标量取最后一个。
+- 热路径不调用运行时函数（varint 读写直接内联成二进制匹配）。冷路径（JSON、扩展、`Any`）调用 beamai_protobuf。
+
+### 8.5 自举
+
+- `beamai_protobuf` 里提交两样生成好的代码：
+  - `google_protobuf_descriptor_pb.erl`：编译器自己需要；
+  - WKT 模块（any/duration/timestamp/struct/wrappers/field_mask/empty/type/api/source_context）。
+- 第一次生成时，编译器跳过 `descriptor()` 函数，因为那时还没有 descriptor 编码器。之后的生成都是完整版本。
+- `scripts/bootstrap.sh` 重新生成这些文件，并与已提交的版本做 diff。CI 里不一致就失败。
+
+## 9. 对外 API 与命令行
+
+```erlang
+beamai_protoc:compile_file(Path, Opts) -> {ok, [Output]} | {error, [Diag], [Diag]}.
+beamai_protoc:compile_files([Path], Opts) -> ...   % 共享解析结果
+beamai_protoc:parse(Path, Opts) -> {ok, Ir} | {error, ...}   % 只到 IR，供插件和反射使用
+Opts:
+  {include_paths, [Dir]}, {out_erl, Dir}, {out_hrl, Dir},
+  {module_name_prefix, S}, {module_name_suffix, S}, {module_name, by_file | by_package},
+  {oneof, tagged | flat}, {preserve_unknown, boolean()}, {json, boolean()},
+  {experimental_editions, boolean()}, {warnings_as_errors, boolean()},
+  {descriptor_set_out, File}             % 与 protoc 同格式，主要用于对拍
+Output :: #{proto := Path, erl := Path, hrl := Path, module := atom(), deps := [Path]}
+```
+
+- 命令行：`apps/beamai_protoc` 构建出 escript `beamai_protoc`，参数风格向 protoc 靠拢：`-I`、`--erl_out`、`--hrl_out`、`--descriptor_set_out`、`--experimental_editions`。
+- 不做 protoc 插件协议（`CodeGeneratorRequest`）。理由是不依赖 protoc 安装；如果以后需要，可以在 IR 之上补，见 M12。
+
+## 10. 风险与未决
+
+| 项 | 说明 |
+|---|---|
+| protoc 作用域、JSON 名冲突等边角行为 | 以对拍结果为准，不以文档为准 |
+| conformance runner 要编 C++ | 放 docker 里构建，只在测试档使用 |
+| 生成代码体积 | 大 proto（unittest_enormous_descriptor）要控制生成时间和 beam 大小，M4 要做基准 |
+| Edition 2026 | 上游 descriptor 已有，但文档里还没有 2026 规范；先做特性缺省值，语法变化等上游发布后再跟 |
