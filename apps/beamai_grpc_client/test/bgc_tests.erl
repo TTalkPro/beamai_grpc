@@ -72,6 +72,50 @@ service_config_test_() ->
                                                           <<"retryableStatusCodes">> => [<<"NOPE">>]}}]},
          #{<<"retryThrottling">> => #{<<"maxTokens">> => 0, <<"tokenRatio">> => 1}}]]].
 
+hedging_service_config_test_() ->
+    Parse = fun bgc_service_config:parse/1,
+    H = fun(Extra) ->
+                maps:merge(#{<<"maxAttempts">> => 3, <<"hedgingDelay">> => <<"0.1s">>,
+                             <<"nonFatalStatusCodes">> => [<<"UNAVAILABLE">>]}, Extra)
+        end,
+    MC = fun(C) -> maps:get(hedge, bgc_service_config:method_config(C, <<"a.S">>, <<"M">>)) end,
+    {ok, C1} = Parse(#{<<"methodConfig">> =>
+                           [#{<<"name">> => [#{<<"service">> => <<"a.S">>, <<"method">> => <<"M">>}],
+                             <<"hedgingPolicy">> => H(#{})}]}),
+    {ok, C2} = Parse(#{<<"methodConfig">> =>
+                           [#{<<"name">> => [#{<<"service">> => <<"a.S">>, <<"method">> => <<"M">>}],
+                             <<"hedgingPolicy">> => H(#{<<"hedgingDelay">> => <<"0s">>})}]}),
+    {ok, C3} = Parse(#{<<"methodConfig">> =>
+                           [#{<<"name">> => [#{<<"service">> => <<"a.S">>, <<"method">> => <<"M">>}],
+                             <<"hedgingPolicy">> => H(#{<<"maxAttempts">> => 9})}]}),
+    [?_assertEqual(#{max_attempts => 3, delay => 100, codes => [unavailable]}, MC(C1)),
+     %% hedgingDelay 可以是 0（立即把所有尝试都发出去）
+     ?_assertEqual(#{max_attempts => 3, delay => 0, codes => [unavailable]}, MC(C2)),
+     %% maxAttempts 超过 5 按 5
+     ?_assertEqual(#{max_attempts => 5, delay => 100, codes => [unavailable]}, MC(C3)),
+     %% nonFatalStatusCodes 可以省
+     ?_assertMatch({ok, _},
+                   Parse(#{<<"methodConfig">> =>
+                               [#{<<"name">> => [#{<<"service">> => <<"a.S">>}],
+                                 <<"hedgingPolicy">> => #{<<"maxAttempts">> => 2}}]})),
+     %% 不合法
+     ?_assertMatch({error, _},
+                   Parse(#{<<"methodConfig">> => [#{<<"hedgingPolicy">> => H(#{<<"maxAttempts">> => 1})}]})),
+     ?_assertMatch({error, _},
+                   Parse(#{<<"methodConfig">> =>
+                               [#{<<"hedgingPolicy">> => H(#{<<"nonFatalStatusCodes">> => [<<"NOPE">>]})}]})),
+     ?_assertMatch({error, _},
+                   Parse(#{<<"methodConfig">> => [#{<<"hedgingPolicy">> => H(#{<<"hedgingDelay">> => <<"1">>})}]})),
+     %% retryPolicy 与 hedgingPolicy 互斥（A6 的 oneof）
+     ?_assertMatch({error, _},
+                   Parse(#{<<"methodConfig">> =>
+                               [#{<<"retryPolicy">> => #{<<"maxAttempts">> => 2,
+                                                     <<"initialBackoff">> => <<"1s">>,
+                                                     <<"maxBackoff">> => <<"1s">>,
+                                                     <<"backoffMultiplier">> => 2,
+                                                     <<"retryableStatusCodes">> => [<<"UNAVAILABLE">>]},
+                                 <<"hedgingPolicy">> => H(#{})}]}))].
+
 %% 规范的序列：1 s 起，乘 1.6，上限 120 s；抖动 ±20%；连接超时不小于 20 s
 backoff_test() ->
     Mid = fun() -> 0.5 end,

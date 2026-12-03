@@ -6,9 +6,12 @@ service config（designs/grpc-client.md §6；service_config.md、gRFC A2 / A6 �
   认识的；也认旧字段 `loadBalancingPolicy: "round_robin"`。
 - `methodConfig[]`：`name: [{service, method}]`；只写 service 是服务级缺省，`{}`（或 service 为空）
   是全局缺省；字段 `timeout`（Duration 字符串，如 `"1.5s"`）、`waitForReady`、
-  `maxRequestMessageBytes`、`maxResponseMessageBytes`、`retryPolicy`。
+  `maxRequestMessageBytes`、`maxResponseMessageBytes`、`retryPolicy`、`hedgingPolicy`。
 - `retryPolicy`：`maxAttempts`（≥ 2，超过 5 按 5）、`initialBackoff`、`maxBackoff`、`backoffMultiplier`、
   `retryableStatusCodes`（名字如 `"UNAVAILABLE"` 或数字）。都必填，不合法时整份配置不合法（A6）。
+- `hedgingPolicy`：`maxAttempts`（≥ 2，超过 5 按 5，必填）、`hedgingDelay`（可省，缺省 0，
+  0 表示立即把所有尝试都发出去）、`nonFatalStatusCodes`（可省，缺省空）。与 `retryPolicy` 互斥
+  （同时出现时整份配置不合法，A6 的 oneof）。
 - `retryThrottling`：`maxTokens`（1–1000）、`tokenRatio`（> 0，精确到 0.001）。
 
 解析结果：
@@ -22,12 +25,15 @@ service config（designs/grpc-client.md §6；service_config.md、gRFC A2 / A6 �
 
 -export([parse/1, method_config/3, empty/0]).
 
--export_type([t/0, method_config/0, retry_policy/0]).
+-export_type([t/0, method_config/0, retry_policy/0, hedging_policy/0]).
 
 -type retry_policy() :: #{max_attempts := 2..5, initial_backoff := pos_integer(), max_backoff := pos_integer(),
                           multiplier := float(), codes := [beamai_grpc:status()]}.
+-type hedging_policy() :: #{max_attempts := 2..5, delay := non_neg_integer(),
+                            codes := [beamai_grpc:status()]}.
 -type method_config() :: #{timeout => pos_integer(), wait_for_ready => boolean(), max_request => non_neg_integer(),
-                           max_response => non_neg_integer(), retry => retry_policy()}.
+                           max_response => non_neg_integer(), retry => retry_policy(),
+                           hedge => hedging_policy()}.
 -type t() :: #{lb := undefined | {pick_first, #{shuffle := boolean()}} | {round_robin, #{}},
                methods := #{term() => method_config()},
                throttling := undefined | #{max_tokens := pos_integer(), token_ratio_milli := pos_integer()}}.
@@ -113,12 +119,18 @@ name(N) when is_map(N) ->
 name(N) -> bad({bad_name, N}).
 
 method(MC) when is_map(MC) ->
-    Fs = [{timeout, <<"timeout">>, fun duration/1},
-          {wait_for_ready, <<"waitForReady">>, fun bool/1},
-          {max_request, <<"maxRequestMessageBytes">>, fun non_neg/1},
-          {max_response, <<"maxResponseMessageBytes">>, fun non_neg/1},
-          {retry, <<"retryPolicy">>, fun retry/1}],
-    maps:from_list([{K, F(V)} || {K, J, F} <- Fs, (V = maps:get(J, MC, undefined)) =/= undefined]);
+    case {maps:is_key(<<"retryPolicy">>, MC), maps:is_key(<<"hedgingPolicy">>, MC)} of
+        {true, true} -> bad({retry_and_hedging, MC});
+        _ ->
+            Fs = [{timeout, <<"timeout">>, fun duration/1},
+                  {wait_for_ready, <<"waitForReady">>, fun bool/1},
+                  {max_request, <<"maxRequestMessageBytes">>, fun non_neg/1},
+                  {max_response, <<"maxResponseMessageBytes">>, fun non_neg/1},
+                  {retry, <<"retryPolicy">>, fun retry/1},
+                  {hedge, <<"hedgingPolicy">>, fun hedge/1}],
+            maps:from_list([{K, F(V)} || {K, J, F} <- Fs,
+                                    (V = maps:get(J, MC, undefined)) =/= undefined])
+    end;
 method(_) -> bad(bad_method_config).
 
 retry(R) when is_map(R) ->
@@ -143,6 +155,25 @@ retry(R) when is_map(R) ->
     #{max_attempts => Max, initial_backoff => duration(Get(<<"initialBackoff">>)),
       max_backoff => duration(Get(<<"maxBackoff">>)), multiplier => Mult, codes => Codes};
 retry(R) -> bad({bad_retry_policy, R}).
+
+%% hedgingPolicy（A6）：maxAttempts 必填；hedgingDelay 可省（缺省 0：立即全发）；
+%% nonFatalStatusCodes 可省（缺省空：任何失败都是致命的）
+hedge(H) when is_map(H) ->
+    Max = case maps:get(<<"maxAttempts">>, H, undefined) of
+              N when is_integer(N), N >= 2 -> min(N, 5);
+              N -> bad({bad_max_attempts, N})
+          end,
+    Delay = case maps:get(<<"hedgingDelay">>, H, undefined) of
+                undefined -> 0;
+                D -> duration0(D)
+            end,
+    Codes = case maps:get(<<"nonFatalStatusCodes">>, H, undefined) of
+                undefined -> [];
+                [_ | _] = Cs -> [code(C) || C <- Cs];
+                Cs -> bad({bad_non_fatal_status_codes, Cs})
+            end,
+    #{max_attempts => Max, delay => Delay, codes => Codes};
+hedge(H) -> bad({bad_hedging_policy, H}).
 
 code(N) when is_integer(N), N >= 0, N =< 16 -> bg_status:from_int(N);
 code(B) when is_binary(B) ->
@@ -169,8 +200,21 @@ duration(B) when is_binary(B) ->
     end;
 duration(D) -> bad({bad_duration, D}).
 
+%% hedgingDelay 允许 0
+duration0(B) when is_binary(B) ->
+    case re:run(B, <<"^([0-9]+)(?:\\.([0-9]{1,9}))?s$">>, [{capture, all_but_first, binary}]) of
+        {match, [S]} -> millis(binary_to_integer(S) * 1000000000);
+        {match, [S, F]} ->
+            Frac = binary_to_integer(F) * pow10(9 - byte_size(F)),
+            millis(binary_to_integer(S) * 1000000000 + Frac);
+        nomatch -> bad({bad_duration, B})
+    end;
+duration0(D) -> bad({bad_duration, D}).
+
 positive(0) -> bad(zero_duration);
-positive(Ns) -> (Ns + 999999) div 1000000.
+positive(Ns) -> millis(Ns).
+
+millis(Ns) -> (Ns + 999999) div 1000000.
 
 pow10(0) -> 1;
 pow10(N) -> 10 * pow10(N - 1).

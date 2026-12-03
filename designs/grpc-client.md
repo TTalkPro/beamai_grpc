@@ -94,7 +94,7 @@ bgc:headers(S, Timeout) / bgc:trailers(S).
 
 支持 JSON 格式（`service_config.proto` 的 JSON 映射）中的：
 - `loadBalancingConfig`：pick_first、round_robin。
-- `methodConfig[]`：按 `name: [{service, method}]` 匹配，支持服务级通配；字段包括 `timeout`、`waitForReady`、`maxRequestMessageBytes`、`maxResponseMessageBytes`、`retryPolicy`。
+- `methodConfig[]`：按 `name: [{service, method}]` 匹配，支持服务级通配；字段包括 `timeout`、`waitForReady`、`maxRequestMessageBytes`、`maxResponseMessageBytes`、`retryPolicy`、`hedgingPolicy`。
 - `retryThrottling`：token bucket。
 
 retryPolicy（A6）：
@@ -103,7 +103,19 @@ retryPolicy（A6）：
 - 服务端返回 `grpc-retry-pushback-ms` 时，按它给的时间等待；值为负表示不要重试。
 - **透明重试**：REFUSED_STREAM 和 GOAWAY 之后未处理的流，不计入 maxAttempts。
 - 重试次数写进请求头 `grpc-previous-rpc-attempts`。
-- hedging 留到 M12。
+
+hedgingPolicy（A6，与 retryPolicy 互斥）：
+- 参数：`maxAttempts`（含第一次，上限 5，缺省非法）、`hedgingDelay`（毫秒，缺省 0）、
+  `nonFatalStatusCodes`（缺省空表）。
+- 第一次请求立刻发出；之后每隔 `hedgingDelay` 再发一条并行尝试，最多 `maxAttempts` 条。
+  `hedgingDelay` 为 0 时所有尝试立即发出。
+- 任一尝试收到响应头即**提交**（commit）：取消其余还在飞的尝试、取消 hedge 定时器、清空重放缓冲。
+- Trailers-Only 的失败若状态码在 `nonFatalStatusCodes` 里，只结束该尝试并继续等其它 hedge；
+  否则视为致命失败，取消其余尝试并返回错误。
+- 请求体缓存在各尝试间共享：后发的 hedge 在新流上重放已发出的消息（受 256 KiB 上限约束），
+  发送方向已关闭的补 END_STREAM。
+- `grpc-previous-rpc-attempts` 记累计尝试数（hedge 与透明重试都计入）。
+- `retryThrottling` 同时约束 hedge：令牌不足（≤ maxTokens / 2）时不再发新的 hedge。
 
 ## 7. 拦截器
 
@@ -212,7 +224,13 @@ channel 空闲、service config / 重试、透明重试在 M10。
     等 pushback 毫秒，cur 回到 initialBackoff；
   - throttling：令牌按千分之一存在 `atomics`（channel 级），重试只在令牌 > maxTokens / 2 时允许；
     状态码在 retryableStatusCodes 里的失败尝试减 1，成功的调用加 tokenRatio；
-  - `grpc-previous-rpc-attempts` 计入透明重试；hedging 在 M12。
+  - `grpc-previous-rpc-attempts` 计入透明重试与 hedge 尝试。
+- hedging（A6）：
+  - 与 retryPolicy 互斥；`maxAttempts`（含第一次，2～5）、`hedgingDelay`（缺省 0）、
+    `nonFatalStatusCodes`（缺省空表）；
+  - 第一次立即发，之后每 `hedgingDelay` 发一条并行尝试；任一尝试收到响应头即提交并取消其余；
+  - 非致命失败只结束该尝试，其它 hedge 继续；致命失败取消其余并返回错误；
+  - 令牌不足（`retryThrottling`）时不再发新的 hedge。
 - method config：`waitForReady` 被调用参数显式覆盖；`timeout` 与调用参数取早的；消息大小与 channel
   选项取小的。
 - 新增 telemetry 事件 `[beamai_grpc, client, subchannel, state_change]`（`address`、`from`、`to`）。

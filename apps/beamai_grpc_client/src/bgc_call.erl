@@ -22,11 +22,24 @@ gun stream ref、拆帧缓冲、已解出未取走的消息、响应头、结果
     一个调用最多 10 次；
   - 第二次起的请求带 `grpc-previous-rpc-attempts`；
   - Trailers-Only 的失败不算提交；收到响应头即提交，之后的失败直接交给调用方。
+- **hedging（A6）**：service config 的 `hedgingPolicy`（与 `retryPolicy` 互斥）。第一条立即发，
+  之后每 `hedgingDelay` 再发一条，最多 `maxAttempts` 条同时在飞：
+  - 每个 hedge 都是一条独立的流，请求头带 `grpc-previous-rpc-attempts`（累计的尝试数）；
+  - 先发出去的消息缓存在调用级缓冲里（与重试共用），新起的 hedge 会重放（含 END_STREAM）；
+    hedge 之后新发的消息会同时发给所有还在飞的 hedge；
+  - 收到响应头即"提交"：调用以那条流为准，其余还没回来的 hedge 全部取消（RST_STREAM）；
+  - Trailers-Only 的失败：状态在 `nonFatalStatusCodes` 里就只是这次尝试失败，调用继续等其它
+    hedge；否则（致命状态）取消其余 hedge，错误直接返回；
+  - retryThrottling 同样管着 hedge：令牌不够（<= 一半）就不再发新的 hedge；
+  - 所有尝试都失败且不会再有新的 hedge 时，返回最后一次的错误。
 - **GOAWAY**：gun 只在流上报（见 `bgc_subchannel`），这里看到就转告 subchannel。
 - **结束**：收到 trailers（或 Trailers-Only）、RST_STREAM、连接断开、deadline、本地取消或本地出错
   （且不再重试）时调用结束，结果粘住：之后的 `recv` 先交出已解出的消息，再返回同一个结果。本地
   取消的流 `gun:cancel` 后与 gun 同步一次并 `gun:flush/1`，不在调用方邮箱里留残余消息。
 - 结束的调用的状态只保留最近 32 个（之后句柄上的调用返回 `{error, closed}`）；unary 用完即删。
+
+多个尝试同时在飞时，尝试级的状态（连接、gun 流、解帧缓冲、窗口欠账）按流的引用放在
+`atts` map 里，调用级的状态（deadline 定时器、缓存、结果、策略、节流）照旧。
 """.
 
 -export([unary/4, open/3, send/3, close_send/1, recv/2, recv_all/2, cancel/1, headers/2, trailers/1,
@@ -144,10 +157,16 @@ send(S, Msg0, Opts) ->
                     case bg_frame:encode(Bin, #{compress => Compress, max_send => maps:get(max_send, St)}) of
                         {ok, Frame0} ->
                             Frame = iolist_to_binary(Frame0),
-                            #{conn := C, ref := R} = St,
-                            ok = gun:data(C, R, nofin, Frame),
-                            put_st(S, sync_if_needed(buffer(Frame, St), byte_size(Frame))),
-                            ok;
+                            case live_refs(St) of
+                                [] ->
+                                    {error, closed};
+                                Refs ->
+                                    %% hedge 时同时发给所有还在飞的尝试
+                                    St1 = write_all(St, Refs, Frame),
+                                    St2 = sync_all(St1, Refs, byte_size(Frame)),
+                                    put_st(S, buffer(Frame, St2)),
+                                    ok
+                            end;
                         {error, E} ->
                             abort(S, St, E),
                             {error, E}
@@ -166,11 +185,30 @@ buffer(F, #{buffer := B, buffer_size := N, retry_buffer := Max} = St) ->
         T -> St#{buffer := [F | B], buffer_size := T}
     end.
 
-sync_if_needed(#{conn := C, ref := R, unsynced := U0, send_buffer := Max} = St, N) ->
-    case U0 + N of
-        U when U >= Max -> _ = gun:stream_info(C, R), St#{unsynced := 0};
-        U -> St#{unsynced := U}
-    end.
+%% 发给所有还在飞的尝试
+write_all(St, Refs, Frame) ->
+    lists:foldl(fun(Ref, Acc) ->
+                    case att(Acc, Ref) of
+                        undefined -> Acc;
+                        A -> _ = gun:data(maps:get(conn, A), Ref, nofin, Frame), Acc
+                    end
+                end, St, Refs).
+
+%% 每条流各自记发送缓冲的欠账：到上限就跟 gun 同步一次
+sync_all(St, Refs, N) ->
+    Max = maps:get(send_buffer, St),
+    lists:foldl(fun(Ref, Acc) ->
+                    case att(Acc, Ref) of
+                        undefined -> Acc;
+                        A ->
+                            case maps:get(unsynced, A) + N of
+                                U when U >= Max ->
+                                    _ = gun:stream_info(maps:get(conn, A), Ref),
+                                    set_att(Acc, Ref, unsynced, 0);
+                                U -> set_att(Acc, Ref, unsynced, U)
+                            end
+                    end
+                end, St, Refs).
 
 
 -doc "关闭发送方向（END_STREAM）。重复调用无害。".
@@ -178,8 +216,13 @@ sync_if_needed(#{conn := C, ref := R, unsynced := U0, send_buffer := Max} = St, 
 close_send(S) ->
     owner(S),
     case get_st(S) of
-        #{result := undefined, half_closed := false, conn := C, ref := R} = St ->
-            ok = gun:data(C, R, fin, <<>>),
+        #{result := undefined, half_closed := false} = St ->
+            [begin
+                 case att(St, Ref) of
+                     undefined -> ok;
+                     A -> _ = gun:data(maps:get(conn, A), Ref, fin, <<>>)
+                 end
+             end || Ref <- live_refs(St)],
             put_st(S, St#{half_closed := true}),
             ok;
         _ ->
@@ -206,7 +249,7 @@ step(S, #{headers := Md, headers_delivered := false} = St, _Until) when is_list(
 step(S, #{queue := Q0} = St, Until) ->
     case queue:out(Q0) of
         {{value, Bin}, Q} ->
-            St1 = credit(St#{queue := Q}),
+            St1 = credit_all(St#{queue := Q}),
             #{codec := Codec, method := Def, on_recv := Hooks} = S,
             case decode(Codec, Bin, Def) of
                 {ok, Msg} ->
@@ -305,7 +348,8 @@ setup(Channel, #{service := Svc, name := Name} = Def, Opts) ->
                     {ok, Cfg#{codec => maps:get(codec, Opts, bg_codec_proto),
                               max_send := min_size(maps:get(max_send, Cfg), maps:get(max_request, MC, infinity)),
                               max_recv := min_size(maps:get(max_recv, Cfg), maps:get(max_response, MC, infinity)),
-                              policy => maps:get(retry, MC, undefined)}, Ctx, Info};
+                              policy => maps:get(retry, MC, undefined),
+                              hedge => maps:get(hedge, MC, undefined)}, Ctx, Info};
                 error ->
                     {error, #{status => internal, message => <<"invalid deadline / timeout option">>}}
             end;
@@ -382,19 +426,22 @@ start(#{method := Def, channel := Channel, ctx := #{deadline := Deadline}} = S, 
                _ -> erlang:start_timer(bg_timeout:remaining(Deadline), self(), {bgc_deadline, maps:get(id, S)})
            end,
     Policy = maps:get(policy, Cfg),
+    Hedge = maps:get(hedge, Cfg),
     St0 = #{%% 调用级
+            id => maps:get(id, S),
             tref => TRef, t0 => T0, meta => Meta, activity => Activity, hs => Hs,
             encoding => Enc, max_send => maps:get(max_send, Cfg), max_recv => maps:get(max_recv, Cfg),
             send_buffer => maps:get(send_buffer, Cfg), recv_window => maps:get(recv_window, Cfg),
-            retry_buffer => maps:get(retry_buffer, Cfg), policy => Policy, throttle => maps:get(throttle, Cfg),
-            attempts => 0, policy_attempts => 1, transparent => 0,
+            retry_buffer => maps:get(retry_buffer, Cfg), policy => Policy, hedge => Hedge,
+            throttle => maps:get(throttle, Cfg),
+            attempts => 0, hedge_count => 0, policy_attempts => 1, transparent => 0,
             backoff => case Policy of undefined -> undefined; #{initial_backoff := I} -> I end,
             committed => false, buffer => [], buffer_size => 0, half_closed => false,
             headers => undefined, headers_delivered => false, queue => queue:new(), result => undefined,
-            %% 尝试级
-            conn => undefined, ref => undefined, mref => undefined, sub => undefined, sub_counter => undefined,
-            frame => undefined, owed => 0, unsynced => 0, bad_conn => undefined},
-    case start_attempt(S, St0) of
+            last_error => undefined, hedge_timer => undefined,
+            %% 尝试级：按流的引用存
+            atts => #{}, bad_conn => undefined},
+    case start_attempt(S, St0, initial) of
         {ok, St} ->
             put_st(S, St),
             {ok, S};
@@ -404,10 +451,11 @@ start(#{method := Def, channel := Channel, ctx := #{deadline := Deadline}} = S, 
             {error, E}
     end.
 
-%% 一次尝试：选连接、发请求头、重放缓存的消息
-start_attempt(#{channel := Channel, method := #{path := Path}, ctx := #{deadline := D, wait_for_ready := WFR}},
+%% 一次尝试：选连接、发请求头、重放缓存的消息。Kind：initial | hedge | retry
+start_attempt(#{channel := Channel, method := #{path := Path},
+                ctx := #{deadline := D, wait_for_ready := WFR}} = S,
               #{hs := Hs0, attempts := N, recv_window := Win, buffer := Buf, half_closed := HC,
-                bad_conn := Bad} = St) ->
+                bad_conn := Bad} = St, Kind) ->
     case bgc_channel:pick(Channel, D, WFR, Bad) of
         {ok, {Conn, Sub, Cnt}} ->
             MRef = monitor(process, Conn),
@@ -419,154 +467,353 @@ start_attempt(#{channel := Channel, method := #{path := Path}, ctx := #{deadline
             counters:add(Cnt, 1, 1),
             [ok = gun:data(Conn, R, nofin, F) || F <- lists:reverse(Buf)],
             _ = HC andalso gun:data(Conn, R, fin, <<>>) =:= ok,
-            {ok, St#{conn := Conn, ref := R, mref := MRef, sub := Sub, sub_counter := Cnt, attempts := N + 1,
-                     frame := undefined, owed := 0, unsynced := 0}};
+            A = #{conn => Conn, mref => MRef, sub => Sub, sub_counter => Cnt,
+                 frame => undefined, owed => 0, unsynced => 0},
+            St1 = St#{atts := (maps:get(atts, St))#{R => A}, attempts => N + 1},
+            St2 = case Kind of
+                     hedge -> St1#{hedge_count => maps:get(hedge_count, St1) + 1};
+                     _ -> St1
+                 end,
+            {ok, schedule_hedge(S, St2)};
         {error, _} = E ->
             E
     end.
 
-%% 结束当前尝试；cancel 时取消对端的流并清掉残余消息
-end_attempt(#{conn := undefined} = St, _How) -> St;
-end_attempt(#{conn := C, ref := R, mref := M, sub_counter := Cnt} = St, How) ->
-    _ = is_reference(M) andalso demonitor(M, [flush]),
-    counters:sub(Cnt, 1, 1),
-    case How of
-        cancel ->
-            ok = gun:cancel(C, R),
-            _ = (catch gun:stream_info(C, R)),
-            gun:flush(R);
-        done ->
-            ok
-    end,
-    St#{conn := undefined, ref := undefined, mref := undefined, sub := undefined, sub_counter := undefined,
-        frame := undefined}.
+%% 结束一条尝试；cancel 时取消对端的流并清掉残余消息
+end_attempt(undefined, St, _How) -> St;
+end_attempt(Ref, #{atts := Atts} = St, How) ->
+    case maps:get(Ref, Atts, undefined) of
+        undefined ->
+            St;
+        A ->
+            _ = is_reference(maps:get(mref, A)) andalso demonitor(maps:get(mref, A), [flush]),
+            counters:sub(maps:get(sub_counter, A), 1, 1),
+            case How of
+                cancel ->
+                    _ = (catch gun:cancel(maps:get(conn, A), Ref)),
+                    _ = (catch gun:stream_info(maps:get(conn, A), Ref)),
+                    _ = (catch gun:flush(Ref));
+                done ->
+                    ok
+            end,
+            St#{atts := maps:remove(Ref, Atts)}
+    end.
+
+%% 取消除 Ref 之外的所有尝试（提交之后调用）
+cancel_others(St, Ref) ->
+    lists:foldl(fun(R, Acc) when R =:= Ref -> Acc;
+                   (R, Acc) -> end_attempt(R, Acc, cancel)
+                end, St, live_refs(St)).
+
+%%====================================================================
+%% 尝试级的辅助
+
+live_refs(#{atts := Atts}) -> maps:keys(Atts).
+
+live_count(#{atts := Atts}) -> map_size(Atts).
+
+att(#{atts := Atts}, Ref) -> maps:get(Ref, Atts, undefined).
+
+set_att(#{atts := Atts} = St, Ref, K, V) ->
+    case maps:get(Ref, Atts, undefined) of
+        undefined -> St;
+        A -> St#{atts := Atts#{Ref := A#{K => V}}}
+    end.
+
+%% 按监视引用找尝试（连接断了时用）
+find_att(St, MRef) ->
+    maps:fold(fun(Ref, A, Acc) ->
+                      case maps:get(mref, A, undefined) of
+                          MRef -> Ref;
+                          _ -> Acc
+                      end
+              end, undefined, maps:get(atts, St)).
 
 %%====================================================================
 %% 接收
 
-wait(#{id := Id} = S, #{conn := C, ref := R, mref := M, tref := T} = St, Until) ->
+wait(#{id := Id} = S, #{tref := T, atts := Atts} = St, Until) ->
+    MRefs = maps:from_list([{maps:get(mref, A), true} || A <- maps:values(Atts)]),
     receive
-        {gun_inform, C, R, _, _} -> St;
-        {gun_response, C, R, IsFin, Status, Hs} -> on_response(S, St, IsFin, Status, Hs);
-        {gun_data, C, R, IsFin, Data} -> on_data(S, St, IsFin, Data);
-        {gun_trailers, C, R, Hs} -> on_trailers(S, St, Hs);
-        {gun_error, C, R, Reason} -> on_stream_error(S, St, Reason);
-        {'DOWN', M, process, C, noproc} ->
-            %% 选到的连接刚好已经退出：请求没离开本机，透明重试
-            transparent(S, St#{mref := undefined, bad_conn := C},
-                        #{status => unavailable, message => <<"connection closed: noproc">>});
-        {'DOWN', M, process, C, Reason} ->
-            failed(S, St#{mref := undefined}, #{status => unavailable,
-                                                message => iolist_to_binary(io_lib:format("connection closed: ~0p",
-                                                                                          [Reason]))},
-                   undefined, done);
+        {gun_inform, _C, _R, _, _} -> St;
+        {gun_response, _C, R, IsFin, Status, Hs} when is_map_key(R, Atts) ->
+            on_response(S, St, R, IsFin, Status, Hs);
+        {gun_data, _C, R, IsFin, Data} when is_map_key(R, Atts) ->
+            on_data(S, St, R, IsFin, Data);
+        {gun_trailers, _C, R, Hs} when is_map_key(R, Atts) ->
+            on_trailers(S, St, R, Hs);
+        {gun_error, _C, R, Reason} when is_map_key(R, Atts) ->
+            on_stream_error(S, St, R, Reason);
+        {timeout, _, {bgc_hedge, Id}} -> on_hedge(S, St);
         {timeout, T, {bgc_deadline, Id}} ->
-            abort(S, St#{tref := undefined}, #{status => deadline_exceeded, message => <<"deadline exceeded">>})
+            abort(S, St#{tref := undefined}, #{status => deadline_exceeded, message => <<"deadline exceeded">>});
+        {'DOWN', M, process, C, Reason} when is_map_key(M, MRefs) ->
+            on_down(S, St, M, C, Reason)
     after left(Until) ->
         timeout
     end.
 
-on_response(S, St, fin, Status, Hs) ->
-    %% Trailers-Only（或非 200 且没有响应体）：没有提交
-    case Status of
-        200 -> attempt_result(S, St, bg_error:from_trailers(Hs, 200), Hs, done);
-        _ -> attempt_result(S, St, bg_headers:parse_response(Status, Hs), Hs, done)
-    end;
-on_response(S, St, nofin, Status, Hs) ->
-    case bg_headers:parse_response(Status, Hs) of
-        {ok, #{encoding := Enc, metadata := Md}} ->
-            put_st(S, St#{headers := Md, committed := true, buffer := [], buffer_size := 0,
-                          frame := bg_frame:new(#{max_recv => maps:get(max_recv, St), encoding => Enc})});
-        {error, E} ->
-            failed(S, St, E, pushback(Hs), cancel)
-    end.
-
-attempt_result(S, St, {ok, Md}, _Hs, How) ->
-    finish(S, end_attempt(St#{headers := none, headers_delivered := true}, How), {ok, Md});
-attempt_result(S, St, {error, E}, Hs, How) ->
-    failed(S, St, E, pushback(Hs), How).
-
-on_data(S, #{frame := undefined} = St, _IsFin, _Data) ->
-    abort(S, St, #{status => internal, message => <<"DATA before response headers">>});
-on_data(S, #{frame := F0, queue := Q0, owed := Owed} = St0, IsFin, Data) ->
-    case bg_frame:push(Data, F0) of
-        {ok, Msgs, F} ->
-            St = credit(St0#{frame := F, queue := queue:join(Q0, queue:from_list(Msgs)), owed := Owed + 1}),
-            case IsFin of
-                nofin -> put_st(S, St);
-                fin ->
-                    %% 有 DATA 没有 trailers：缺 grpc-status
-                    Res = case bg_frame:finish(F) of
-                              ok -> bg_error:from_trailers([], 200);
-                              {error, E} -> {error, E}
-                          end,
-                    finish(S, end_attempt(St, done), Res)
-            end;
-        {error, E} ->
-            abort(S, St0, E)
-    end.
-
-on_trailers(S, #{frame := F} = St, Hs) ->
-    Res = case F =:= undefined orelse bg_frame:finish(F) of
-              {error, _} = E -> E;
-              _ -> bg_error:from_trailers(Hs, 200)
-          end,
-    finish(S, end_attempt(St, done), Res).
-
-on_stream_error(S, #{conn := C, sub := Sub} = St, Reason) ->
-    case Reason of
-        closing ->
-            bgc_subchannel:goaway(Sub, C, undefined),
-            transparent(S, St#{bad_conn := C}, #{status => unavailable, message => <<"connection is closing">>});
-        {goaway, Code, _} ->
-            bgc_subchannel:goaway(Sub, C, Code),
-            transparent(S, St#{bad_conn := C}, #{status => unavailable,
-                                 message => iolist_to_binary(io_lib:format("connection is going away: ~0p", [Code]))});
-        {stream_error, refused_stream, _} ->
-            transparent(S, St, #{status => unavailable, message => <<"stream refused by server">>});
-        {stream_error, Code, _} ->
-            St1 = case bg_status:from_rst_stream(Code, server) of
-                      none -> internal;
-                      X -> X
-                  end,
-            failed(S, St, #{status => St1, message => iolist_to_binary(
-                                                        io_lib:format("stream reset by server: ~ts", [Code]))},
-                   undefined, done);
+%% 响应头：Trailers-Only（fin）还是没有 body 的非 200
+on_response(S, St, Ref, fin, Status, Hs) ->
+    case att(St, Ref) of
+        undefined ->
+            St;
         _ ->
-            failed(S, St, #{status => unavailable,
-                            message => iolist_to_binary(io_lib:format("stream failed: ~0p", [Reason]))},
-                   undefined, done)
+            case Status of
+                200 -> attempt_result(S, St, Ref, bg_error:from_trailers(Hs, 200), Hs, done);
+                _ -> attempt_result(S, St, Ref, bg_headers:parse_response(Status, Hs), Hs, done)
+            end
+    end;
+%% 响应头：提交（拿到响应头就以这条流为准，其余 hedge 取消）
+on_response(S, St, Ref, nofin, Status, Hs) ->
+    case att(St, Ref) of
+        undefined ->
+            St;
+        _ ->
+            case bg_headers:parse_response(Status, Hs) of
+                {ok, #{encoding := Enc, metadata := Md}} ->
+                    St1 = commit(St, Ref, Md),
+                    St2 = set_att(St1, Ref, frame,
+                                  bg_frame:new(#{max_recv => maps:get(max_recv, St1), encoding => Enc})),
+                    put_st(S, St2);
+                {error, E} ->
+                    attempt_failed(S, St, Ref, E, pushback(Hs), cancel)
+            end
+    end.
+
+%% 这次尝试的结果（Trailers-Only 或 trailers）
+attempt_result(S, St, Ref, {ok, Md}, _Hs, How) ->
+    finish(S, end_attempt(Ref, St#{headers := none, headers_delivered := true}, How), {ok, Md});
+attempt_result(S, St, Ref, {error, E}, Hs, How) ->
+    attempt_failed(S, St, Ref, E, pushback(Hs), How).
+
+on_data(S, St, Ref, IsFin, Data) ->
+    case att(St, Ref) of
+        undefined ->
+            St;
+        #{frame := undefined} ->
+            abort(S, St, #{status => internal, message => <<"DATA before response headers">>});
+        #{frame := F0, owed := Owed} ->
+            case bg_frame:push(Data, F0) of
+                {ok, Msgs, F} ->
+                    St1 = set_att(St, Ref, frame, F),
+                    St2 = set_att(St1, Ref, owed, Owed + 1),
+                    St3 = St2#{queue => queue:join(maps:get(queue, St2), queue:from_list(Msgs))},
+                    St4 = credit(St3, Ref),
+                    case IsFin of
+                        nofin -> put_st(S, St4);
+                        fin ->
+                            %% 有 DATA 没有 trailers：缺 grpc-status
+                            Res = case bg_frame:finish(F) of
+                                      ok -> bg_error:from_trailers([], 200);
+                                      {error, E} -> {error, E}
+                                  end,
+                            finish(S, end_attempt(Ref, St4, done), Res)
+                    end;
+                {error, E} ->
+                    abort(S, St, E)
+            end
+    end.
+
+on_trailers(S, St, Ref, Hs) ->
+    case att(St, Ref) of
+        undefined ->
+            St;
+        #{frame := F} ->
+            Res = case F =:= undefined orelse bg_frame:finish(F) of
+                      {error, _} = E -> E;
+                      _ -> bg_error:from_trailers(Hs, 200)
+                  end,
+            finish(S, end_attempt(Ref, St, done), Res)
+    end.
+
+on_stream_error(S, St, Ref, Reason) ->
+    case att(St, Ref) of
+        undefined ->
+            St;
+        #{conn := C, sub := Sub} ->
+            case Reason of
+                closing ->
+                    bgc_subchannel:goaway(Sub, C, undefined),
+                    transparent(S, St#{bad_conn := C}, Ref,
+                                #{status => unavailable, message => <<"connection is closing">>});
+                {goaway, Code, _} ->
+                    bgc_subchannel:goaway(Sub, C, Code),
+                    transparent(S, St#{bad_conn := C}, Ref,
+                                #{status => unavailable,
+                                 message => iolist_to_binary(
+                                            io_lib:format("connection is going away: ~0p", [Code]))});
+                {stream_error, refused_stream, _} ->
+                    transparent(S, St, Ref, #{status => unavailable, message => <<"stream refused by server">>});
+                {stream_error, Code, _} ->
+                    St1 = case bg_status:from_rst_stream(Code, server) of
+                              none -> internal;
+                              X -> X
+                          end,
+                    attempt_failed(S, St, Ref, #{status => St1, message => iolist_to_binary(
+                                                                        io_lib:format("stream reset by server: ~ts", [Code]))},
+                                   undefined, done);
+                _ ->
+                    attempt_failed(S, St, Ref, #{status => unavailable,
+                                                message => iolist_to_binary(
+                                                           io_lib:format("stream failed: ~0p", [Reason]))},
+                                   undefined, done)
+            end
+    end.
+
+%% 连接没了
+on_down(S, St, M, C, Reason) ->
+    case find_att(St, M) of
+        undefined ->
+            St;
+        Ref ->
+            case Reason of
+                noproc ->
+                    transparent(S, St#{bad_conn := C}, Ref,
+                                #{status => unavailable, message => <<"connection closed: noproc">>});
+                _ ->
+                    attempt_failed(S, St, Ref,
+                                   #{status => unavailable,
+                                     message => iolist_to_binary(
+                                                io_lib:format("connection closed: ~0p", [Reason]))},
+                                   undefined, done)
+            end
     end.
 
 %% 已解出的消息都被取走时补回窗口（单位：帧）
-credit(#{owed := Owed, queue := Q, conn := C, ref := R} = St) when Owed > 0, is_pid(C) ->
-    case queue:is_empty(Q) of
-        true ->
-            ok = gun:update_flow(C, R, Owed),
-            St#{owed := 0};
-        false ->
-            St
-    end;
-credit(St) ->
-    St.
+credit_all(St) ->
+    lists:foldl(fun(Ref, Acc) -> credit(Acc, Ref) end, St, live_refs(St)).
+
+credit(St, Ref) ->
+    case att(St, Ref) of
+        undefined ->
+            St;
+        #{owed := Owed} = A ->
+            case Owed > 0 andalso queue:is_empty(maps:get(queue, St)) of
+                true ->
+                    ok = gun:update_flow(maps:get(conn, A), Ref, Owed),
+                    set_att(St, Ref, owed, 0);
+                false ->
+                    St
+            end
+    end.
+
 
 %%====================================================================
 %% 重试
 
 %% 确定没被处理过：不计次数，立刻再试
-transparent(S, #{committed := false, transparent := N} = St, _E) when N < ?MAX_TRANSPARENT ->
-    retry_after(S, end_attempt(St#{transparent := N + 1}, done), 0);
-transparent(S, St, E) ->
-    failed(S, St, E, undefined, done).
+transparent(S, #{committed := false, transparent := N} = St, Ref, _E) when N < ?MAX_TRANSPARENT ->
+    retry_after(S, end_attempt(Ref, St#{transparent := N + 1}, done), 0);
+transparent(S, St, Ref, E) ->
+    attempt_failed(S, St, Ref, E, undefined, done).
 
-%% 一次尝试失败：按 retryPolicy 决定重试还是结束
-failed(S, St0, #{status := Status} = E, Pushback, How) ->
-    St = end_attempt(St0, How),
-    throttle_failure(Status, St),
-    case retry_delay(Status, Pushback, St) of
-        {retry, Delay, St1} -> retry_after(S, St1#{policy_attempts := maps:get(policy_attempts, St1) + 1}, Delay);
-        no -> finish(S, St, {error, E})
+%% 一次尝试失败：按 retryPolicy / hedgingPolicy 决定重试、继续还是结束
+attempt_failed(S, St0, Ref, #{status := Status} = E, Pushback, How) ->
+    St = end_attempt(Ref, St0, How),
+    case maps:get(result, St) of
+        undefined ->
+            St1 = St#{last_error => E},
+            throttle_failure(Status, St1),
+            case maps:get(policy, St1) of
+                undefined ->
+                    case maps:get(hedge, St1) of
+                        undefined -> finish(S, St1, {error, E});
+                        _ -> hedge_failed(S, St1, Status, E)
+                    end;
+                _ ->
+                    case retry_delay(Status, Pushback, St1) of
+                        {retry, Delay, St2} ->
+                            retry_after(S, St2#{policy_attempts => maps:get(policy_attempts, St2) + 1}, Delay);
+                        no ->
+                            finish(S, St1, {error, E})
+                    end
+            end;
+        _ ->
+            St
     end.
+
+%% hedging：这次尝试失败（非致命）就继续等其它 hedge；不会再有 hedge 了才结束
+hedge_failed(S, St, Status, E) ->
+    case non_fatal(Status, St) of
+        true ->
+            case live_count(St) > 0 orelse can_hedge(St) of
+                true -> St;
+                false -> finish(S, St, {error, E})
+            end;
+        false ->
+            finish(S, St, {error, E})
+    end.
+
+non_fatal(Status, #{hedge := #{codes := Codes}}) -> lists:member(Status, Codes);
+non_fatal(_Status, _St) -> false.
+
+%% 还能不能再发一条 hedge
+can_hedge(#{committed := true}) -> false;
+can_hedge(#{hedge := #{max_attempts := Max}, hedge_count := N}) -> N < Max - 1;
+can_hedge(_St) -> false.
+
+%% 提交：拿到响应头就以这条流为准，其余还没回来的 hedge 取消
+commit(St, Ref, Md) ->
+    St1 = St#{headers := Md, committed => true, buffer => [], buffer_size => 0},
+    St2 = cancel_others(St1, Ref),
+    cancel_hedge_timer(St2).
+
+%% 定时发下一条 hedge
+schedule_hedge(#{id := Id}, St) ->
+    St1 = cancel_hedge_timer(St),
+    case maps:get(hedge, St1) of
+        undefined ->
+            St1;
+        #{max_attempts := Max, delay := Delay} ->
+            case maps:get(hedge_count, St1) < Max - 1 andalso not maps:get(committed, St1) of
+                true ->
+                    T = erlang:start_timer(Delay, self(), {bgc_hedge, Id}),
+                    St1#{hedge_timer => T};
+                false ->
+                    St1
+            end
+    end.
+
+%% hedge 定时器到点：发下一条
+on_hedge(S, St) ->
+    St1 = St#{hedge_timer := undefined},
+    case maps:get(hedge, St1) of
+        undefined ->
+            St1;
+        _ ->
+            case maps:get(committed, St1) orelse maps:get(result, St1) =/= undefined of
+                true ->
+                    St1;
+                false ->
+                    case throttle_ok(St1) of
+                        false ->
+                            %% 节流：不再发新的 hedge；没有别的尝试了就结束
+                            case live_count(St1) > 0 of
+                                true -> St1;
+                                false -> finish(S, St1, {error, hedge_throttled(St1)})
+                            end;
+                        true ->
+                            case start_attempt(S, St1, hedge) of
+                                {ok, St2} -> put_st(S, St2);
+                                {error, E} ->
+                                    case live_count(St1) > 0 of
+                                        true -> St1;
+                                        false -> finish(S, St1, {error, E})
+                                    end
+                            end
+                    end
+            end
+    end.
+
+hedge_throttled(#{last_error := E}) when E =/= undefined -> E;
+hedge_throttled(_St) -> #{status => unavailable, message => <<"hedging throttled">>}.
+
+cancel_hedge_timer(#{hedge_timer := undefined} = St) -> St;
+cancel_hedge_timer(#{hedge_timer := T, id := Id} = St) ->
+    _ = erlang:cancel_timer(T),
+    receive {timeout, T, {bgc_hedge, Id}} -> ok after 0 -> ok end,
+    St#{hedge_timer := undefined}.
 
 retry_delay(_Status, _Pushback, #{committed := true}) -> no;
 retry_delay(_Status, _Pushback, #{policy := undefined}) -> no;
@@ -594,9 +841,9 @@ retry_after(#{id := Id} = S, #{tref := T} = St, Delay) ->
            end,
     case Wait of
         deadline ->
-            finish(S, St#{tref := undefined}, {error, #{status => deadline_exceeded, message => <<"deadline exceeded">>}});
+            finish(S, St#{tref := undefined}, #{status => deadline_exceeded, message => <<"deadline exceeded">>});
         ok ->
-            case start_attempt(S, St) of
+            case start_attempt(S, St, retry) of
                 {ok, St1} -> put_st(S, St1);
                 {error, E} -> finish(S, St, {error, E})
             end
@@ -618,12 +865,20 @@ throttle_ok(#{throttle := undefined}) -> true;
 throttle_ok(#{throttle := #{tokens := A, max_tokens := Max}}) -> atomics:get(A, 1) > Max * 500.
 
 throttle_failure(_Status, #{throttle := undefined}) -> ok;
-throttle_failure(Status, #{throttle := #{tokens := A}, policy := #{codes := Codes}}) ->
-    case lists:member(Status, Codes) of
-        true -> bounded_add(A, -1000, 0, infinity);
-        false -> ok
-    end;
-throttle_failure(_Status, _St) -> ok.
+throttle_failure(Status, St) ->
+    case throttled_codes(St) of
+        [] -> ok;
+        Codes ->
+            case lists:member(Status, Codes) of
+                true -> bounded_add(maps:get(tokens, maps:get(throttle, St)), -1000, 0, infinity);
+                false -> ok
+            end
+    end.
+
+%% 计入节流的状态：retryPolicy 的可重试状态 ∪ hedgingPolicy 的非致命状态
+throttled_codes(#{policy := #{codes := Codes}}) -> Codes;
+throttled_codes(#{hedge := #{codes := Codes}}) -> Codes;
+throttled_codes(_St) -> [].
 
 throttle_success(#{throttle := undefined}) -> ok;
 throttle_success(#{throttle := #{tokens := A, max_tokens := Max, token_ratio_milli := R}}) ->
@@ -645,28 +900,36 @@ bounded_add(A, D, Lo, Hi) ->
 
 %% 本地结束：取消对端的流再收尾
 abort(S, #{result := undefined} = St, E) ->
-    finish(S, end_attempt(St, cancel), {error, E});
+    finish(S, St, {error, E});
 abort(_S, St, _E) ->
     St.
 
-finish(#{id := Id} = S, #{tref := T, t0 := T0, meta := Meta, activity := A} = St0, Result) ->
-    St = end_attempt(St0, done),
-    cancel_timer(T, Id),
+finish(S, #{result := undefined, tref := T, t0 := T0, meta := Meta, activity := A} = St0, Result) ->
+    St = cancel_all(St0),
+    cancel_timer(T, maps:get(id, S)),
+    cancel_hedge_timer(St),
     counters:sub(A, 1, 1),
     Status = case Result of
                  {ok, _} -> throttle_success(St), ok;
                  {error, #{status := St1}} -> St1
              end,
     bg_telemetry:stop(bg_telemetry:client_rpc(), T0, Meta#{status => Status}),
-    St2 = St#{result := Result, tref := undefined, buffer := [], buffer_size := 0},
+    St2 = St#{result => Result, tref => undefined, buffer => [], buffer_size => 0},
     put_st(S, St2),
-    remember_done(Id),
-    St2.
+    remember_done(maps:get(id, S)),
+    St2;
+finish(_S, St, _Result) ->
+    St.
+
+%% 取消所有还在飞的尝试
+cancel_all(St) ->
+    lists:foldl(fun(Ref, Acc) -> end_attempt(Ref, Acc, cancel) end, St, live_refs(St)).
 
 cancel_timer(undefined, _Id) -> ok;
 cancel_timer(T, Id) ->
     _ = erlang:cancel_timer(T),
     receive {timeout, T, {bgc_deadline, Id}} -> ok after 0 -> ok end.
+
 
 %% 结束的调用只留最近 ?KEEP_DONE 个
 remember_done(Id) ->

@@ -19,7 +19,8 @@ RST_STREAM、Trailers-Only、不回 PING 等（`bgc_conn_SUITE`）。
 start(Owner, Script, Opts) ->
     Self = self(),
     Pid = spawn(fun() ->
-                        {ok, L} = gen_tcp:listen(0, [binary, {active, false}, {reuseaddr, true}]),
+                        {ok, L} = gen_tcp:listen(0, [binary, {active, false}, {reuseaddr, true},
+                                                    {nodelay, true}]),
                         {ok, Port} = inet:port(L),
                         Self ! {fake_port, self(), Port},
                         Counter = counters:new(2, []),

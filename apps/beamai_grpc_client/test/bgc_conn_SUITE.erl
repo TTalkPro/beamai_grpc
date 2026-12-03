@@ -26,12 +26,15 @@ service Echo {
 -define(SERVICES, #{<<"bgctest.Echo">> => #{module => bgc_test_impl, pb => bgctest_pb}}).
 
 all() ->
-    [{group, fake}, {group, retry}, {group, keepalive}, {group, connectivity}, {group, naming}, {group, config}].
+    [{group, fake}, {group, retry}, {group, hedge}, {group, keepalive}, {group, connectivity},
+     {group, naming}, {group, config}].
 
 groups() ->
     [{fake, [], [goaway_transparent_retry, refused_stream_transparent_retry]},
      {retry, [], [retry_until_success, retry_not_retryable, retry_max_attempts, pushback_stop, pushback_delay,
                   retry_committed, retry_throttling, retry_buffer_exceeded, retry_client_stream_replay]},
+     {hedge, [], [hedge_non_fatal_then_success, hedge_wins, hedge_max_attempts, hedge_fatal,
+                  hedge_delay_zero, hedge_committed, hedge_throttling, hedge_client_stream_replay]},
      {keepalive, [], [keepalive_timeout, keepalive_only_with_calls, keepalive_permit_without_calls,
                       too_many_pings, too_many_pings_idle, calm_without_debug_data, goaway_idle_connection]},
      {connectivity, [], [backoff_intervals, killed_connection_reconnects, idle_timeout, round_robin,
@@ -93,6 +96,14 @@ retry_config(Extra) ->
                         maps:get(policy, Extra, #{})),
     maps:merge(#{<<"methodConfig">> => [#{<<"name">> => [#{<<"service">> => <<"bgctest.Echo">>}],
                                           <<"retryPolicy">> => Policy}]},
+               maps:remove(policy, Extra)).
+
+hedge_config(Extra) ->
+    Policy = maps:merge(#{<<"maxAttempts">> => 3, <<"hedgingDelay">> => <<"0.05s">>,
+                          <<"nonFatalStatusCodes">> => [<<"UNAVAILABLE">>]},
+                        maps:get(policy, Extra, #{})),
+    maps:merge(#{<<"methodConfig">> => [#{<<"name">> => [#{<<"service">> => <<"bgctest.Echo">>}],
+                                          <<"hedgingPolicy">> => Policy}]},
                maps:remove(policy, Extra)).
 
 %% 收到的请求：[{n, previous-attempts 头, body}]
@@ -224,6 +235,83 @@ retry_client_stream_replay(_Config) ->
     [{1, _, B1}, {2, <<"1">>, B2}] = requests(),
     ?assertEqual(B1, B2),
     ?assert(byte_size(B1) > 0).
+
+%%--------------------------------------------------------------------
+%% hedging（A6）
+
+%% 第一次失败（非致命），hedge 成功
+hedge_non_fatal_then_success(_Config) ->
+    Port = fake(fun(#{n := 1}) -> [{trailers_only, unavailable, []}];
+                   (_) -> [{ok, msg(#{text => <<"second">>})}]
+                end),
+    Ch = channel(hedge_non_fatal_then_success, {"localhost", Port}, #{service_config => hedge_config(#{})}),
+    ?assertMatch({ok, #{text := <<"second">>}, _}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertMatch([{1, undefined, _}, {2, <<"1">>, _}], requests()).
+
+%% 第一条一直不回来，hedge 成功：成功的 hedge 结束调用
+hedge_wins(_Config) ->
+    Port = fake(fun(#{n := 1}) -> [noreply];
+                   (_) -> [{ok, msg(#{text => <<"hedge">>})}]
+                end),
+    Ch = channel(hedge_wins, {"localhost", Port}, #{service_config => hedge_config(#{})}),
+    ?assertMatch({ok, #{text := <<"hedge">>}, _}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertMatch([{1, undefined, _}, {2, <<"1">>, _}], requests()).
+
+%% 全都非致命失败：发满 maxAttempts 后返回最后的错误
+hedge_max_attempts(_Config) ->
+    Port = fake(fun(_) -> [{trailers_only, unavailable, []}] end),
+    Ch = channel(hedge_max_attempts, {"localhost", Port}, #{service_config => hedge_config(#{})}),
+    ?assertMatch({error, #{status := unavailable}}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertEqual(3, length(requests())).
+
+%% 致命状态：立刻结束，不再发 hedge
+hedge_fatal(_Config) ->
+    Port = fake(fun(_) -> [{trailers_only, internal, []}] end),
+    Ch = channel(hedge_fatal, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"0.2s">>}})}),
+    ?assertMatch({error, #{status := internal}}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertEqual(1, length(requests())).
+
+%% hedgingDelay 0：所有尝试立即发出
+hedge_delay_zero(_Config) ->
+    Port = fake(fun(_) -> [{trailers_only, unavailable, []}] end),
+    Ch = channel(hedge_delay_zero, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"0s">>,
+                                                    <<"maxAttempts">> => 3}})}),
+    ?assertMatch({error, #{status := unavailable}}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertEqual(3, length(requests())).
+
+%% 先收到响应头（已提交）再失败：不再 hedge，错误直接返回
+hedge_committed(_Config) ->
+    Port = fake(fun(_) -> [{headers_then, unavailable}] end),
+    Ch = channel(hedge_committed, {"localhost", Port}, #{service_config => hedge_config(#{})}),
+    ?assertMatch({error, #{status := unavailable}}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertEqual(1, length(requests())).
+
+%% 令牌 4：每次失败减 1，> 2 才允许发新的 hedge
+hedge_throttling(_Config) ->
+    Port = fake(fun(_) -> [{trailers_only, unavailable, []}] end),
+    SC = hedge_config(#{policy => #{<<"maxAttempts">> => 5},
+                        <<"retryThrottling">> => #{<<"maxTokens">> => 4, <<"tokenRatio">> => 0.1}}),
+    Ch = channel(hedge_throttling, {"localhost", Port}, #{service_config => SC}),
+    {error, _} = ?C:unary(Ch, #{}, #{timeout => 5000}),
+    ?assertEqual(2, length(requests())),
+    {error, _} = ?C:unary(Ch, #{}, #{timeout => 5000}),
+    ?assertEqual(1, length(requests())).
+
+%% client streaming：hedge 会重放已经发过的消息
+hedge_client_stream_replay(_Config) ->
+    Port = fake(fun(#{n := 1}) -> [{trailers_only, unavailable, []}];
+                   (_) -> [{ok, msg(#{text => <<"done">>})}]
+                end),
+    Ch = channel(hedge_client_stream_replay, {"localhost", Port},
+                 #{service_config => hedge_config(#{})}),
+    {ok, S} = ?C:client_stream(Ch, #{timeout => 5000}),
+    ok = bgc:send(S, #{text => <<"a">>}),
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{text := <<"done">>}], _}, bgc:recv_all(S, 5000)),
+    [{1, _, B1}, {2, <<"1">>, B2}] = requests(),
+    ?assertEqual(B1, B2).
 
 %%--------------------------------------------------------------------
 %% keepalive（A8）

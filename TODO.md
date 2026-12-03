@@ -46,7 +46,9 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 
 ## 客户端
 
-- [ ] hedging（gRFC A6 的另一半）。
+- [x] hedging（gRFC A6 的另一半）。
+  → 已实现：`hedgingPolicy`（`maxAttempts` / `hedgingDelay` / `nonFatalStatusCodes`，与 retryPolicy 互斥）；
+  并行尝试、任一尝试收到响应头即提交并取消其余、非致命失败只结束该尝试、令牌不足时不再发新 hedge。
 - [ ] service config 从 DNS TXT 获取（gRFC A2）。（[grpc-client.md](designs/grpc-client.md)）
 
 ## protobuf / 编译器

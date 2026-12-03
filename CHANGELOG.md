@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 客户端 hedging（gRFC A6）：service config 支持 `hedgingPolicy`（`maxAttempts` 含第一次、2～5；
+  `hedgingDelay` 缺省 0；`nonFatalStatusCodes` 缺省空表；与 `retryPolicy` 互斥）。第一次请求立即发出，
+  之后每隔 `hedgingDelay` 并行发一条新尝试；任一尝试收到响应头即提交（取消其余 hedge、清空重放缓冲）；
+  Trailers-Only 的失败在 `nonFatalStatusCodes` 里只结束该尝试，其它 hedge 继续，否则取消其余并返回错误；
+  `retryThrottling` 的令牌不足时不再发新 hedge。
 - 服务端 grpc-web 支持（PROTOCOL-WEB.md）：选项 `grpc_web => true | #{cors => Origin}` 打开 HTTP/1.1 监听；
   支持 `application/grpc-web[+proto|+json]` 与 `application/grpc-web-text[+proto|+json]`，trailers 放在响应体
   最后一帧，text 模式做增量 base64；CORS 普通 RPC 头与 `OPTIONS` 预检已实现。

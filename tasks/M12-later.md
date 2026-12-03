@@ -17,7 +17,10 @@
   输出 Erlang 实验语法（`-record #Name{}`、`-export_record` / `-import_record`）。
 - ☑ grpc-web（PROTOCOL-WEB.md），以 cowboy 中间层的形式实现：选项 `grpc_web => true | #{cors => Origin}`；
   HTTP/1.1 与 h2 共用监听，binary / text、proto / JSON、响应体 trailers 帧、CORS 预检都已支持。
-- ☐ hedging（A6 的另一半）、service config 从 DNS TXT 获取（A2）。
+- ☑ hedging（A6 的另一半）：`hedgingPolicy`（`maxAttempts` / `hedgingDelay` / `nonFatalStatusCodes`，
+  与 retryPolicy 互斥）；并行发多次尝试，任一拿到响应头即提交并取消其余；非致命失败只结束该尝试；
+  `retryThrottling` 的令牌不足时不再发新 hedge。
+- ☐ service config 从 DNS TXT 获取（A2）。
 - ☐ binary logging、channelz、ORCA。
 - ☑ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）：protoc 已解析并链接的
   `FileDescriptorProto` 直接作 IR 生成；支持模块名、oneof、JSON、未知字段与 gRPC 桩参数。
