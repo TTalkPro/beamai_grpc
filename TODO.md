@@ -10,7 +10,7 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
   客户端按运行时探测自动启用，`bgc_conn_SUITE:too_many_pings_idle` 不再跳过。发布前要定：等上游发版，或 hex 发布前
   换掉 git 依赖（hex 包不能依赖 git）。上游 PR 由仓主提。（[grpc-client.md §10](designs/grpc-client.md)）
 - [x] **客户端精确发送背压**：gun 补丁（`stream_info` 返回 `local_buffer_size`，`patches/gun-stream-info-local-buffer-size.patch`）
-  已打在 .13 的 fork 上（未提交，待仓主提交并重打 tag；tag 里有之前相关测试才不跳过）；`bgc_call` 按它等待。
+  已进 fork 的 tag `2.8.0-patch`（8f8ed13，lock 已更新），`bgc_call` 按它等待，`send_backpressure*` 不再跳过。
   （[grpc-client.md §11](designs/grpc-client.md)）
 - [x] ~~**服务端 ping strike 与主动 PING**~~ **不做（仓主定，2026-12-04）**：cowboy 在连接进程里直接回 PING ACK、
   没有回调，也不能主动发 PING，做它要 fork cowboy；这项只是保护性的（防 PING 洪水、早发现死连接），不影响协议

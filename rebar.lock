@@ -6,7 +6,7 @@
   0},
  {<<"gun">>,
   {git,"https://github.com/TTalkPro/gun.git",
-       {ref,"b7f850d38d625bf4fed4e34524c761eab1970ec5"}},
+       {ref,"8f8ed137c27bdc9f55ff1f7712e6ae0cd3fe5e0c"}},
   0},
  {<<"ranch">>,{pkg,<<"ranch">>,<<"2.4.0">>},1},
  {<<"telemetry">>,{pkg,<<"telemetry">>,<<"1.4.3">>},0}]}.
