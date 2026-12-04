@@ -233,7 +233,10 @@ write_all(St, Refs, Frame) ->
     lists:foldl(fun(Ref, Acc) ->
                     case att(Acc, Ref) of
                         undefined -> Acc;
-                        A -> _ = gun:data(maps:get(conn, A), Ref, nofin, Frame), Acc
+                        A ->
+                            _ = gun:data(maps:get(conn, A), Ref, nofin, Frame),
+                            cz_sent(maps:get(sub_counter, A), 1),
+                            Acc
                     end
                 end, St, Refs).
 
@@ -468,6 +471,8 @@ start(#{method := Def, channel := Channel, ctx := #{deadline := Deadline}} = S, 
     Activity = maps:get(activity, Cfg),
     counters:add(Activity, 1, 1),
     counters:add(Activity, 2, 1),
+    Cz = maps:get(calls, Cfg),
+    bg_channelz:call_started(Cz),
     TRef = case Deadline of
                infinity -> undefined;
                _ -> erlang:start_timer(bg_timeout:remaining(Deadline), self(), {bgc_deadline, maps:get(id, S)})
@@ -476,7 +481,7 @@ start(#{method := Def, channel := Channel, ctx := #{deadline := Deadline}} = S, 
     Hedge = maps:get(hedge, Cfg),
     St0 = #{%% 调用级
             id => maps:get(id, S),
-            tref => TRef, t0 => T0, meta => Meta, activity => Activity, hs => Hs,
+            tref => TRef, t0 => T0, meta => Meta, activity => Activity, hs => Hs, cz => Cz,
             encoding => Enc, max_send => maps:get(max_send, Cfg), max_recv => maps:get(max_recv, Cfg),
             send_buffer => maps:get(send_buffer, Cfg), recv_window => maps:get(recv_window, Cfg),
             retry_buffer => maps:get(retry_buffer, Cfg), policy => Policy, hedge => Hedge,
@@ -514,6 +519,7 @@ start_attempt(#{channel := Channel, method := #{path := Path},
                  end,
             R = gun:headers(Conn, <<"POST">>, Path, Hs, #{reply_to => self(), flow => max(1, Win div ?MAX_FRAME)}),
             counters:add(Cnt, 1, 1),
+            cz_attempt_started(Cnt, length(Buf)),
             [ok = gun:data(Conn, R, nofin, F) || F <- lists:reverse(Buf)],
             _ = HC andalso gun:data(Conn, R, fin, <<>>) =:= ok,
             A = #{conn => Conn, mref => MRef, sub => Sub, sub_counter => Cnt, seq => N,
@@ -551,6 +557,7 @@ end_attempt(Ref, #{atts := Atts} = St, How) ->
         A ->
             _ = is_reference(maps:get(mref, A)) andalso demonitor(maps:get(mref, A), [flush]),
             counters:sub(maps:get(sub_counter, A), 1, 1),
+            cz_attempt_ended(maps:get(sub_counter, A), maps:get(ok, A, false)),
             case How of
                 cancel ->
                     _ = (catch gun:cancel(maps:get(conn, A), Ref)),
@@ -656,7 +663,8 @@ on_response(S, St, Ref, nofin, Status, Hs) ->
 
 %% 这次尝试的结果（Trailers-Only 或 trailers）
 attempt_result(S, St, Ref, {ok, Md}, _Hs, How) ->
-    finish(S, end_attempt(Ref, St#{headers := none, headers_delivered := true}, How), {ok, Md});
+    finish(S, end_attempt(Ref, mark_ok({ok, Md}, St#{headers := none, headers_delivered := true}, Ref), How),
+           {ok, Md});
 attempt_result(S, St, Ref, {error, E}, Hs, How) ->
     attempt_failed(S, St, Ref, E, pushback(Hs), How).
 
@@ -671,6 +679,7 @@ on_data(S, St, Ref, IsFin, Data) ->
                 {ok, Msgs, F} ->
                     St1 = set_att(St, Ref, frame, F),
                     St2 = set_att(St1, Ref, owed, Owed + 1),
+                    cz_received(maps:get(sub_counter, att(St, Ref)), length(Msgs)),
                     St3 = St2#{queue => queue:join(maps:get(queue, St2), queue:from_list(Msgs))},
                     St4 = credit(St3, Ref),
                     case IsFin of
@@ -681,7 +690,7 @@ on_data(S, St, Ref, IsFin, Data) ->
                                       ok -> bg_error:from_trailers([], 200);
                                       {error, E} -> {error, E}
                                   end,
-                            finish(S, end_attempt(Ref, St4, done), Res)
+                            finish(S, end_attempt(Ref, mark_ok(Res, St4, Ref), done), Res)
                     end;
                 {error, E} ->
                     abort(S, St, E)
@@ -697,7 +706,7 @@ on_trailers(S, St, Ref, Hs) ->
                       {error, _} = E -> E;
                       _ -> bg_error:from_trailers(Hs, 200)
                   end,
-            finish(S, end_attempt(Ref, St, done), Res)
+            finish(S, end_attempt(Ref, mark_ok(Res, St, Ref), done), Res)
     end.
 
 on_stream_error(S, St, Ref, Reason) ->
@@ -1017,6 +1026,7 @@ finish(S, #{result := undefined, tref := T, t0 := T0, meta := Meta, activity := 
                  {error, #{status := St1}} -> St1
              end,
     bg_telemetry:stop(bg_telemetry:client_rpc(), T0, Meta#{status => Status}),
+    bg_channelz:call_ended(maps:get(cz, St0), Status =:= ok),
     bl_trailer(S, Result),
     St2 = St#{result => Result, tref => undefined, buffer => [], buffer_size => 0},
     put_st(S, St2),
@@ -1052,6 +1062,38 @@ get_done() ->
         undefined -> [];
         L -> L
     end.
+
+%%--------------------------------------------------------------------
+%% channelz（designs/channelz.md）：subchannel 的 Counter 里按尝试计（下标见 bgc_subchannel）
+
+cz_attempt_started(C, Replayed) ->
+    Now = bg_channelz:now_ns(),
+    counters:add(C, 2, 1),
+    counters:put(C, 5, Now),
+    counters:add(C, 6, 1),
+    counters:put(C, 11, Now),
+    _ = Replayed > 0 andalso cz_sent(C, Replayed) =:= ok,
+    ok.
+
+cz_attempt_ended(C, true) -> counters:add(C, 3, 1), counters:add(C, 7, 1);
+cz_attempt_ended(C, false) -> counters:add(C, 4, 1), counters:add(C, 8, 1).
+
+cz_sent(C, N) ->
+    counters:add(C, 9, N),
+    counters:put(C, 12, bg_channelz:now_ns()).
+
+cz_received(_C, 0) -> ok;
+cz_received(C, N) ->
+    counters:add(C, 10, N),
+    counters:put(C, 13, bg_channelz:now_ns()).
+
+%% 这条尝试以 OK 结束（end_attempt 据此计 succeeded / failed）
+mark_ok({ok, _}, St, Ref) ->
+    case att(St, Ref) of
+        undefined -> St;
+        _ -> set_att(St, Ref, ok, true)
+    end;
+mark_ok(_, St, _Ref) -> St.
 
 %%--------------------------------------------------------------------
 %% binary logging（designs/binlog.md）：在调用层记录，重试 / hedging 的尝试看不到

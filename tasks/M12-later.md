@@ -26,7 +26,10 @@
 - ☑ binary logging（gRFC A16）：server / channel 选项 `binary_log => #{filter, sink}`，A16 过滤语法（`{h:N;m:M}`、
   排除）、`GrpcLogEntry` 七种事件、h / m 截断、文件 sink `bg_binlog_file`（与 grpc-go 同格式）；见 designs/binlog.md。
   测试：`bg_binlog_tests`（35 例）、`bgc_SUITE` 的 binlog 组（5 例，服务端与客户端两边对照）。
-- ☐ channelz、ORCA。
+- ☑ channelz（gRFC A14）：服务端选项 `channelz => true` 注册 `grpc.channelz.v1.Channelz`（七个 RPC），数据总是收集
+  （登记表 `bg_channelz`，`beamai_grpc` 应用新增监督树）；见 designs/channelz.md。测试：`bg_channelz_tests` 6 例、
+  `bgc_SUITE` 的 channelz 组 2 例。
+- ☐ ORCA。
 - ☑ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）：protoc 已解析并链接的
   `FileDescriptorProto` 直接作 IR 生成；支持模块名、oneof、JSON、未知字段与 gRPC 桩参数。
 - ☑ text format 完整实现：运行时 `bpb_text`，生成模块导出 `to_text/2,3`、`from_text/2,3`（与 JSON 共用 `'$json'/1`，

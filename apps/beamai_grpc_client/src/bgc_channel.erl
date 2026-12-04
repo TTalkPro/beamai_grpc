@@ -20,6 +20,9 @@ channel 进程（designs/grpc-client.md §2、§3）：名字解析、每个地�
 
 **空闲**：`idle_timeout`（缺省 30 min，`infinity` 关闭）内没有调用（进行中的调用数为 0 且没有
 新调用），断开所有连接回 `idle`；下一次调用重新连。调用数由调用方在 `counters` 里增减。
+
+**channelz**（designs/channelz.md）：起来时登记 channel（`bg_channelz`），id 经 subchannel 的选项
+`channelz_parent` 传下去；对外状态变化记 trace；调用计数（`calls`）由 `bgc_call` 增减。
 """.
 -behaviour(gen_server).
 
@@ -131,6 +134,7 @@ call_config(Opts, SC, UA, Throttle, {ok, BinLog}) ->
                    service_config => SC,
                    throttle => Throttle,
                    binary_log => BinLog,
+                   calls => bg_channelz:call_counters(),
                    activity => counters:new(2, [write_concurrency])}}.
 
 service_config(#{service_config := SC}) -> bgc_service_config:parse(SC);
@@ -163,8 +167,20 @@ init({Name, {Mod, Target}, Opts, Parent}) ->
           state => idle, waiters => #{}, last_error => undefined, config => Cfg,
           picker => {{}, atomics:new(1, [])},
           idle_timeout => maps:get(idle_timeout, Opts, 1800000), idle_seen => {0, now_ms()}},
-    publish(S),
-    {ok, S, {continue, start}}.
+    Calls = maps:get(calls, Cfg),
+    Self = self(),
+    TargetName = target_name(Mod, Target),
+    CzId = bg_channelz:register(channel, 0, io_lib:format("~0tp", [Name]),
+                                fun() -> (bg_channelz:call_data(Calls))#{state => bg_channelz:state(state(Name)),
+                                                                          target => TargetName} end,
+                                Self),
+    bg_channelz:trace(CzId, info, "Channel created"),
+    publish(S#{cz_id => CzId}),
+    {ok, S#{cz_id => CzId}, {continue, start}}.
+
+target_name(Mod, Target) ->
+    unicode:characters_to_binary(io_lib:format("~0tp", [{Mod, Target}])).
+
 
 lb_policy(#{lb := {Policy, Cfg}}, _Opts) -> {bgc_lb:module(Policy), Cfg};
 lb_policy(_, Opts) -> {bgc_lb:module(maps:get(lb_policy, Opts, pick_first)), #{shuffle => false}}.
@@ -360,8 +376,9 @@ lb_update(#{lb := Lb, lb_st := LbSt} = S) ->
     {Actions, LbSt1} = Lb:update(subs(S), LbSt),
     act(Actions, S#{lb_st := LbSt1}).
 
-start_sub(Addr, #{sup := Sup, opts := Opts}) ->
-    {ok, Pid} = bgc_subchannel_sup:start_subchannel(Sup, self(), Addr, Opts),
+start_sub(Addr, #{sup := Sup, opts := Opts} = S) ->
+    {ok, Pid} = bgc_subchannel_sup:start_subchannel(Sup, self(), Addr,
+                                                    Opts#{channelz_parent => maps:get(cz_id, S, 0)}),
     link(Pid),
     {Addr, Pid}.
 
@@ -439,6 +456,11 @@ set_state(St, #{state := Old, name := Name} = S0) ->
     S.
 
 publish(#{name := Name, state := St, picker := P, config := Cfg} = S) ->
+    case persistent_term:get(?KEY(Name), undefined) of
+        #{state := St} -> ok;
+        _ -> bg_channelz:trace(maps:get(cz_id, S, 0), info, io_lib:format("Channel state change to ~ts",
+                                                                          [string:uppercase(atom_to_list(St))]))
+    end,
     persistent_term:put(?KEY(Name), #{channel => self(), state => St, picker => P, config => Cfg}),
     S.
 

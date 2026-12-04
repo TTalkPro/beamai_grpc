@@ -24,7 +24,7 @@ service Echo {
 
 all() ->
     [{group, calls}, {group, errors}, {group, features}, {group, flow}, {group, connectivity}, {group, dns},
-     {group, binlog}].
+     {group, binlog}, {group, channelz}].
 
 groups() ->
     [{calls, [], [unary, unary_metadata, json_codec, server_stream, server_stream_empty, client_stream,
@@ -37,7 +37,8 @@ groups() ->
      {connectivity, [], [channel_state, unavailable_no_server, wait_for_ready, wait_for_ready_deadline,
                          reconnect, connection_lost, pick_first_fallback, stop_channel, tls]},
      {dns, [], [dns_authority, dns_txt_disabled_by_default, dns_txt_config, dns_txt_updates]},
-     {binlog, [], [binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter, binlog_bad_option]}].
+     {binlog, [], [binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter, binlog_bad_option]},
+     {channelz, [], [channelz_tree, channelz_lookup_errors]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([beamai_grpc_client, beamai_grpc_server]),
@@ -65,7 +66,7 @@ init_per_testcase(Case, Config) ->
     case lists:member(Case, [unavailable_no_server, wait_for_ready, wait_for_ready_deadline, reconnect,
                              connection_lost, pick_first_fallback, compression_response, tls, http_status,
                              binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter,
-                             binlog_bad_option]) of
+                             binlog_bad_option, channelz_tree, channelz_lookup_errors]) of
         true -> Config;   %% 自己起 channel / server
         false ->
             {ok, _} = beamai_grpc_client:start_channel(Case, {"localhost", ?config(port, Config)}, opts(Case)),
@@ -699,3 +700,135 @@ binlog_bad_option(_Config) ->
     %% channel 选项写错时 start_channel 抛错（与 service_config 写错相同）
     ?assertError({bad_option, binary_log, Bad},
                  beamai_grpc_client:start_channel(binlog_bad_option, {"localhost", 1}, #{binary_log => Bad})).
+
+%%--------------------------------------------------------------------
+%% channelz（designs/channelz.md）：被测的服务端 / channel 不开 channelz 服务，另起一个管理用的服务端
+%% 提供 grpc.channelz.v1.Channelz（它看到的是整个节点）
+
+cz_admin(Case) ->
+    Admin = list_to_atom(atom_to_list(Case) ++ "_admin"),
+    {ok, _} = beamai_grpc_server:start(Admin, #{port => 0, services => #{}, channelz => true}),
+    {ok, _} = beamai_grpc_client:start_channel(Admin, {"localhost", beamai_grpc_server:port(Admin)}, #{}),
+    Admin.
+
+cz_stop(Admin) ->
+    _ = beamai_grpc_client:stop_channel(Admin),
+    _ = beamai_grpc_server:stop(Admin).
+
+cz(Admin, Method, Req) ->
+    Short = lists:nthtail(3, Method),   % "Get..." → 输入 / 输出消息名
+    Def = #{service => <<"grpc.channelz.v1.Channelz">>, name => list_to_binary(Method),
+            path => list_to_binary("/grpc.channelz.v1.Channelz/" ++ Method),
+            input => list_to_atom("grpc.channelz.v1.Get" ++ Short ++ "Request"),
+            output => list_to_atom("grpc.channelz.v1.Get" ++ Short ++ "Response"),
+            input_stream => false, output_stream => false, idempotency => 'IDEMPOTENCY_UNKNOWN',
+            pb_module => grpc_channelz_v1_channelz_pb},
+    case bgc:unary(Admin, Def, Req, #{timeout => 5000}) of
+        {ok, Resp, _} -> {ok, Resp};
+        {error, _} = E -> E
+    end.
+
+by_name(Name, Items) ->
+    N = atom_to_binary(Name),
+    case [I || #{ref := #{name := N1}} = I <- Items, N1 =:= N] of
+        [I] -> I;
+        Other -> ct:fail({by_name, Name, Other})
+    end.
+
+%% 计数是在调用结束时加的：等到满足条件（服务端的结束可能比客户端拿到结果晚一点）
+cz_until(F) -> cz_until(F, 50).
+cz_until(F, 0) -> F();
+cz_until(F, N) ->
+    try F()
+    catch error:_ -> timer:sleep(100), cz_until(F, N - 1)
+    end.
+
+channelz_tree(_Config) ->
+    Admin = cz_admin(channelz_tree),
+    try
+        {ok, _} = beamai_grpc_server:start(channelz_tree, #{port => 0, services => ?SERVICES}),
+        Port = beamai_grpc_server:port(channelz_tree),
+        {ok, _} = beamai_grpc_client:start_channel(channelz_tree, {"localhost", Port}, #{}),
+        {ok, _, _} = ?C:unary(channelz_tree, #{text => <<"a">>}),
+        {ok, _, _} = ?C:unary(channelz_tree, #{text => <<"b">>}),
+        {error, _} = ?C:unary(channelz_tree, #{text => <<"error">>}),
+        {ok, S} = ?C:server_stream(channelz_tree, #{n => 3}),
+        {ok, [_, _, _], _} = bgc:recv_all(S, 5000),
+        %% channel：调用计数、状态、trace、subchannel
+        Ch = cz_until(fun() ->
+                              {ok, #{channel := Chs}} = cz(Admin, "GetTopChannels", #{}),
+                              C = by_name(channelz_tree, Chs),
+                              #{data := #{calls_started := 4, calls_succeeded := 3, calls_failed := 1}} = C,
+                              C
+                      end),
+        #{ref := #{channel_id := ChId}, data := ChData, subchannel_ref := [#{subchannel_id := SubId}]} = Ch,
+        ?assertMatch(#{state := #{state := 'READY'}, last_call_started_timestamp := #{seconds := _},
+                       trace := #{creation_timestamp := #{seconds := _}, num_events_logged := NEv}} when NEv >= 2,
+                     ChData),
+        Descs = [D || #{description := D} <- maps:get(events, maps:get(trace, ChData))],
+        ?assert(lists:member(<<"Channel created">>, Descs)),
+        ?assert(lists:member(<<"Channel state change to READY">>, Descs)),
+        {ok, #{channel := Ch2}} = cz(Admin, "GetChannel", #{channel_id => ChId}),
+        ?assertEqual(maps:get(ref, Ch), maps:get(ref, Ch2)),
+        %% subchannel：按尝试计；一个连接
+        {ok, #{subchannel := Sub}} = cz(Admin, "GetSubchannel", #{subchannel_id => SubId}),
+        ?assertMatch(#{data := #{calls_started := 4, calls_succeeded := 3, calls_failed := 1,
+                                 state := #{state := 'READY'}, target := <<"localhost:", _/binary>>},
+                       socket_ref := [_]}, Sub),
+        [#{socket_id := SockId}] = maps:get(socket_ref, Sub),
+        {ok, #{socket := Sock}} = cz(Admin, "GetSocket", #{socket_id => SockId}),
+        ?assertMatch(#{data := #{streams_started := 4, streams_succeeded := 3, streams_failed := 1,
+                                 messages_sent := 4, messages_received := 5,
+                                 last_message_received_timestamp := _},
+                       local := #{address := {tcpip_address, _}},
+                       remote := #{address := {tcpip_address, #{port := Port}}}}, Sock),
+        {ok, #{socket := Summary}} = cz(Admin, "GetSocket", #{socket_id => SockId, summary => true}),
+        ?assertNot(is_map_key(remote, Summary)),
+        %% server：调用计数、监听、连接
+        Srv = cz_until(fun() ->
+                               {ok, #{server := Srvs}} = cz(Admin, "GetServers", #{}),
+                               V = by_name(channelz_tree, Srvs),
+                               #{data := #{calls_started := 4, calls_succeeded := 3, calls_failed := 1}} = V,
+                               V
+                       end),
+        #{ref := #{server_id := SrvId}, listen_socket := [#{socket_id := LId}]} = Srv,
+        {ok, #{socket := L}} = cz(Admin, "GetSocket", #{socket_id => LId}),
+        ?assertMatch(#{local := #{address := {tcpip_address, #{port := Port}}}}, L),
+        {ok, #{socket_ref := [#{socket_id := SSId}], 'end' := true}} =
+            cz(Admin, "GetServerSockets", #{server_id => SrvId}),
+        {ok, #{socket := SS}} = cz(Admin, "GetSocket", #{socket_id => SSId}),
+        ?assertMatch(#{data := #{streams_started := 4, streams_succeeded := 3, streams_failed := 1,
+                                 messages_received := 4, messages_sent := 5},
+                       local := #{address := {tcpip_address, #{port := Port}}}}, SS),
+        %% 分页：max_results 1 时一页一个，从下一个 id 接着取
+        {ok, #{channel := [First], 'end' := false}} = cz(Admin, "GetTopChannels", #{max_results => 1}),
+        #{ref := #{channel_id := FirstId}} = First,
+        {ok, #{channel := Rest}} = cz(Admin, "GetTopChannels", #{start_channel_id => FirstId + 1}),
+        ?assert(lists:all(fun(#{ref := #{channel_id := I}}) -> I > FirstId end, Rest)),
+        %% 停掉之后注销
+        ok = beamai_grpc_client:stop_channel(channelz_tree),
+        ok = beamai_grpc_server:stop(channelz_tree),
+        cz_until(fun() ->
+                         {error, #{status := not_found}} = cz(Admin, "GetChannel", #{channel_id => ChId}),
+                         {error, #{status := not_found}} = cz(Admin, "GetSubchannel", #{subchannel_id => SubId}),
+                         {error, #{status := not_found}} = cz(Admin, "GetServer", #{server_id => SrvId}),
+                         {error, #{status := not_found}} = cz(Admin, "GetSocket", #{socket_id => SSId})
+                 end)
+    after
+        cz_stop(Admin)
+    end.
+
+channelz_lookup_errors(_Config) ->
+    Admin = cz_admin(channelz_lookup_errors),
+    try
+        {ok, #{channel := Chs}} = cz(Admin, "GetTopChannels", #{}),
+        #{ref := #{channel_id := ChId}} = by_name(channelz_lookup_errors_admin, Chs),
+        ?assertMatch({error, #{status := not_found}}, cz(Admin, "GetChannel", #{channel_id => 999999999})),
+        %% 种类不对也是 not_found
+        ?assertMatch({error, #{status := not_found}}, cz(Admin, "GetSocket", #{socket_id => ChId})),
+        ?assertMatch({error, #{status := not_found}}, cz(Admin, "GetServerSockets", #{server_id => ChId})),
+        ?assertError({bad_option, channelz, yes},
+                     beamai_grpc_server:child_spec(x, #{services => #{}, channelz => yes}))
+    after
+        cz_stop(Admin)
+    end.

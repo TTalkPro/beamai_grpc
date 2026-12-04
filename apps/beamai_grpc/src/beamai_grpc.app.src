@@ -1,7 +1,8 @@
 {application, beamai_grpc, [
     {description, "gRPC common library: status, metadata, framing, compression"},
     {vsn, "0.1.0"},
-    {registered, []},
+    {registered, [beamai_grpc_sup, bg_channelz]},
+    {mod, {beamai_grpc_app, []}},
     {applications, [kernel, stdlib, beamai_protobuf, telemetry]},
     {optional_applications, [telemetry]},
     {env, []},

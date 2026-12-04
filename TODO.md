@@ -68,7 +68,8 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
   → 已实现：服务端选项 `grpc_web => true | #{cors => Origin}`，同一监听打开 HTTP/1.1；支持 binary / text
   与 proto / JSON content-type、响应体 trailers 帧、CORS 与预检。
 - [x] binary logging（gRFC A16）：server / channel 选项 `binary_log`，见 designs/binlog.md。
-- [ ] channelz、ORCA。
+- [x] channelz（gRFC A14）：服务端选项 `channelz => true`，见 designs/channelz.md。
+- [ ] ORCA。
 - [ ] xDS、ALTS（[00-overview.md](designs/00-overview.md) 列为非目标，暂无计划）。
 
 ## 发布

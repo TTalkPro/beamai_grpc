@@ -56,11 +56,13 @@ run_rpc(Mode, OutDir) ->
 
 -define(SERVER_FILES, [{<<"grpc/health/v1/health.proto">>, "grpc_health_v1_"},
                        {<<"grpc/reflection/v1/reflection.proto">>, "grpc_reflection_v1_"},
-                       {<<"grpc/reflection/v1alpha/reflection.proto">>, "grpc_reflection_v1alpha_"}]).
+                       {<<"grpc/reflection/v1alpha/reflection.proto">>, "grpc_reflection_v1alpha_"},
+                       {<<"grpc/channelz/v1/channelz.proto">>, "grpc_channelz_v1_"}]).
 
 -doc """
 生成 `beamai_grpc_server` 提交的内置服务模块：`grpc_health_v1_health_pb`、
-`grpc_reflection_v1_reflection_pb`、`grpc_reflection_v1alpha_reflection_pb`（grpc-server.md §9）。
+`grpc_reflection_v1_reflection_pb`、`grpc_reflection_v1alpha_reflection_pb`（grpc-server.md §9）、
+`grpc_channelz_v1_channelz_pb`（designs/channelz.md）。
 proto 取自 grpc-proto，随 `beamai_protobuf` 的内置 proto 分发。
 """.
 -spec run_server(write | check, file:filename()) -> ok | {error, iodata()}.

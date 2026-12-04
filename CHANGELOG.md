@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- channelz（gRFC A14）：服务端选项 `channelz => true` 注册 `grpc.channelz.v1.Channelz`；服务端、监听、
+  server 连接、channel、subchannel、client 连接的状态 / 计数 / trace 总是收集（`bg_channelz`）。
+  `beamai_grpc` 应用现在有自己的监督树（登记进程），使用前要启动应用（依赖它的两个应用会自动启动）。
 - binary logging（gRFC A16）：server 与 channel 选项 `binary_log => #{filter => Filter, sink => Sink}`；
   过滤语法同 `GRPC_BINARY_LOG_FILTER`；sink 是函数、`{Module, Arg}` 或自带的文件 sink `bg_binlog_file`
   （长度前缀格式，与 grpc-go 相同）。客户端在调用层记录。见 designs/binlog.md。

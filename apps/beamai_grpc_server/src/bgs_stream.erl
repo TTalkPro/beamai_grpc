@@ -22,6 +22,8 @@
   `terminate/3` 时调用还没结束（客户端 RST_STREAM、连接断开）就取消 handler。
 - binary logging（designs/binlog.md）：server 选项 `binary_log` 选中的方法，在开始调用、每条请求 / 响应、
   半关闭、响应头、结束、取消时写 `GrpcLogEntry`（`bg_binlog`）。init 里就被拒绝的请求不记。
+- channelz（designs/channelz.md）：server 的调用计数（Config 里的 `cz_calls`）与连接的流 / 消息计数；
+  连接在第一个流到来时登记（`bg_channelz`，拥有者是连接进程），计数器放在连接进程的进程字典里。
 - 消息大小上限：server 级的 `max_recv_message_size` / `max_send_message_size` 可以给一张表，
   按方法（`:path`）或服务名覆盖（见 `beamai_grpc_server` 的选项表）。
 """.
@@ -160,6 +162,11 @@ start(Sid, Req, Config, Entry, Codec, Parsed, Web) ->
              unary_interceptors => maps:get(unary_interceptors, Config),
              stream_interceptors => maps:get(stream_interceptors, Config)},
     Pid = proc_lib:spawn_link(bgs_handler, run, [Args]),
+    Calls = maps:get(cz_calls, Config),
+    bg_channelz:call_started(Calls),
+    Sock = cz_socket(Server, Req),
+    counters:add(Sock, 1, 1),
+    counters:put(Sock, 6, bg_channelz:now_ns()),
     BL = bg_binlog:client_header(bg_binlog:new_call(maps:get(binary_log, Config, undefined), server, Path),
                                  Md, Path, maps:get(host, Req, undefined), bg_timeout:remaining(Deadline), Peer),
     Timer = case bg_timeout:remaining(Deadline) of
@@ -172,7 +179,8 @@ start(Sid, Req, Config, Entry, Codec, Parsed, Web) ->
            web => Web, web_dec => #{buf => <<>>},
            cors => cors_headers(Config),
            pending_limit => maps:get(max_pending, Config, ?PENDING_LIMIT),
-           alarms => [], acks_owed => 0, timer => Timer, t0 => T0, meta => Meta, binlog => BL},
+           alarms => [], acks_owed => 0, timer => Timer, t0 => T0, meta => Meta, binlog => BL,
+           cz_calls => Calls, cz_sock => Sock},
     {[{spawn, Pid, Shutdown}, {flow, maps:get(max_recv_window, Config, ?INITIAL_FLOW)}], St}.
 
 %% CORS 头（浏览器用）：server 选项 `grpc_web => #{cors => Origin}` 打开
@@ -234,6 +242,7 @@ data1(IsFin, Raw, Dec, St) ->
     case bg_frame:push(Dec, F0) of
         {ok, Msgs, F1} ->
             [Pid ! {bgs, Ref, {msg, M, C}} || {C, M} <- Msgs],
+            cz_received(Msgs, St),
             St0 = log_msgs(Msgs, IsFin, St),
             P1 = P0 + lists:sum([byte_size(M) || {_, M} <- Msgs]),
             Size = byte_size(Raw),
@@ -253,6 +262,55 @@ data1(IsFin, Raw, Dec, St) ->
             end;
         {error, E} -> fail(E, St)
     end.
+
+%% channelz：连接的计数器（1 streams started、2 succeeded、3 failed、4 messages sent、5 received、
+%% 6 最近一次对端开流、7 最近一次发消息、8 最近一次收消息的时间），第一个流到来时登记连接
+cz_socket(Server, Req) ->
+    case get(bgs_channelz_socket) of
+        undefined ->
+            C = counters:new(8, [write_concurrency]),
+            Parent = persistent_term:get({bgs_channelz, Server}, 0),
+            Peer = maps:get(peer, Req, undefined),
+            Static = #{local => bg_channelz:address(maps:get(sock, Req, undefined)),
+                       remote => bg_channelz:address(Peer),
+                       security => case maps:get(cert, Req, undefined) of
+                                       undefined -> undefined;
+                                       Cert -> #{model => {tls, #{remote_certificate => Cert}}}
+                                   end},
+            _ = bg_channelz:register(server_socket, Parent, peer_name(Peer),
+                                     fun() -> Static#{data => cz_socket_data(C)} end, self()),
+            put(bgs_channelz_socket, C),
+            C;
+        C -> C
+    end.
+
+peer_name({Ip, Port}) when is_tuple(Ip) -> io_lib:format("~ts:~b", [inet:ntoa(Ip), Port]);
+peer_name(P) -> io_lib:format("~0tp", [P]).
+
+cz_socket_data(C) ->
+    D = #{streams_started => counters:get(C, 1), streams_succeeded => counters:get(C, 2),
+          streams_failed => counters:get(C, 3), messages_sent => counters:get(C, 4),
+          messages_received => counters:get(C, 5)},
+    lists:foldl(fun({I, K}, Acc) ->
+                        case counters:get(C, I) of
+                            0 -> Acc;
+                            T -> Acc#{K => bg_channelz:timestamp(T)}
+                        end
+                end, D, [{6, last_remote_stream_created_timestamp}, {7, last_message_sent_timestamp},
+                         {8, last_message_received_timestamp}]).
+
+cz_received([], _St) -> ok;
+cz_received(Msgs, #{cz_sock := C}) ->
+    counters:add(C, 5, length(Msgs)),
+    counters:put(C, 8, bg_channelz:now_ns()).
+
+cz_sent(#{cz_sock := C}) ->
+    counters:add(C, 4, 1),
+    counters:put(C, 7, bg_channelz:now_ns()).
+
+cz_ended(Ok, #{cz_calls := Calls, cz_sock := C}) ->
+    bg_channelz:call_ended(Calls, Ok),
+    counters:add(C, case Ok of true -> 2; false -> 3 end, 1).
 
 %% binary logging：请求消息与半关闭
 log_msgs(_Msgs, _IsFin, #{binlog := undefined} = St) -> St;
@@ -314,6 +372,7 @@ info(_Sid, {bgs, {ack, N}}, #{pending := P0, withheld := W} = St) ->
 info(_Sid, {bgs, {headers, Md, Enc}}, St) ->
     headers(Md, Enc, St);
 info(_Sid, {bgs, {send, Frame, Enc}}, St0) ->
+    cz_sent(St0),
     {H, St} = headers([], Enc, St0),
     {D, St1} = data_cmd(Frame, log_frame(Frame, Enc, St)),
     {H ++ D, ack(St1)};
@@ -322,6 +381,7 @@ info(_Sid, {bgs, {trailers, Md}}, St) ->
 info(_Sid, {bgs, {finish, E}}, St) ->
     finish(E, St);
 info(_Sid, {bgs, {unary, Md, Enc, Frame, E}}, St0) ->
+    cz_sent(St0),
     {H, St1} = headers(Md, Enc, St0),
     {D, St2} = data_cmd(Frame, log_frame(Frame, Enc, St1)),
     {Fin, St} = finish(E, St2),
@@ -387,6 +447,7 @@ finish(E0, #{headers_sent := Sent, sub := Sub, trailers_md := TMd, timer := Time
     E = E0#{trailers => TMd ++ maps:get(trailers, E0, [])},
     _ = Timer =/= undefined andalso erlang:cancel_timer(Timer),
     bg_telemetry:stop(bg_telemetry:server_rpc(), T0, Meta#{status => maps:get(status, E)}),
+    cz_ended(maps:get(status, E) =:= ok, St),
     {Cmds, St1} = finish_cmds(E, Sent, Sub, log_trailer(E, St)),
     {Cmds ++ [stop], St1#{finished := true, timer := undefined}}.
 
@@ -417,6 +478,7 @@ terminate(_Sid, _Reason, #{finished := true}) -> ok;
 terminate(_Sid, _Reason, #{handler := Pid, ref := Ref, timer := Timer, t0 := T0, meta := Meta} = St) ->
     _ = Timer =/= undefined andalso erlang:cancel_timer(Timer),
     _ = bg_binlog:cancel(maps:get(binlog, St, undefined)),
+    cz_ended(false, St),
     Pid ! {bgs, Ref, cancel},
     exit(Pid, {shutdown, cancelled}),
     bg_telemetry:stop(bg_telemetry:server_rpc(), T0, Meta#{status => cancelled}),

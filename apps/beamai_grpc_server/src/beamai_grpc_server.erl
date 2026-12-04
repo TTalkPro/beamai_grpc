@@ -30,6 +30,7 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | `max_connection_age` | 不限 | 连接年龄上限（毫秒）：到期给连接发 GOAWAY（`MAX_CONNECTION_AGE`，§12） |
 | `max_connection_age_grace` | `infinity` | 宽限期（毫秒）：发 GOAWAY 之后连接还没结束就杀掉（`MAX_CONNECTION_AGE_GRACE`） |
 | `grpc_web` | `false` | 打开 grpc-web（PROTOCOL-WEB.md）：监听 HTTP/1.1（原生 gRPC 仍走 HTTP/2），只接受 `application/grpc-web[+proto|+json]` / `application/grpc-web-text[+proto|+json]` 的请求；给 `#{cors => Origin}` 时附带 CORS 头 |
+| `channelz` | `false` | 注册 `grpc.channelz.v1.Channelz`（`bgs_channelz`，gRFC A14）：查看本节点的服务端、连接、channel；数据总是收集，这个选项只决定是否对外提供 |
 | `binary_log` | 关 | binary logging（gRFC A16，designs/binlog.md）：`#{filter => "*" \| "Svc/*,Svc/M{h:256;m:1024},-Svc/X", sink => fun((binary()) -> any()) \| {Module, Arg}}`；自带文件 sink 见 `bg_binlog_file` |
 | `shutdown_timeout` | `30000` | 优雅停机时等进行中 RPC 的上限 |
 | `handler_shutdown` | `5000` | 流结束后 cowboy 清理 handler 进程的超时 |
@@ -70,6 +71,7 @@ start1(Name, {Transport, TransOpts, ProtoOpts}) ->
           end,
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
     _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
+    _ = element(1, Res) =:= ok andalso channelz_init(Name, ProtoOpts),
     Res.
 
 -doc """
@@ -110,7 +112,20 @@ start_listener(Name, ProtoOpts, {M, F, A}) ->
     Res = apply(M, F, A),
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
     _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
+    _ = element(1, Res) =:= ok andalso channelz_init(Name, ProtoOpts),
     Res.
+
+%% channelz（designs/channelz.md）：登记 server 与监听，拥有者是 ranch 的监听监督进程（监听停了就注销）。
+%% server 连接在第一个流到来时由 bgs_stream 登记，父实体 id 放在 persistent_term
+channelz_init(Name, #{beamai_grpc_server := #{cz_calls := Calls}}) ->
+    Ref = ref(Name),
+    Owner = ranch_server:get_listener_sup(Ref),
+    Label = io_lib:format("~0tp", [Name]),
+    Id = bg_channelz:register(server, 0, Label, fun() -> bg_channelz:call_data(Calls) end, Owner),
+    _ = bg_channelz:register(listen_socket, Id, Label,
+                             fun() -> #{local => bg_channelz:address(ranch:get_addr(Ref))} end, Owner),
+    persistent_term:put({bgs_channelz, Name}, Id),
+    ok.
 
 %% 连接年龄上限（§12）：每个 server 一个进程，定期扫描连接、到期发 GOAWAY
 conn_age_init(Name, #{beamai_grpc_server := Config}) ->
@@ -175,6 +190,7 @@ listener_args(Name, Opts) ->
                max_connection_age_grace => maps:get(max_connection_age_grace, Opts, infinity),
                grpc_web => grpc_web(Opts),
                binary_log => binary_log(Opts),
+               cz_calls => bg_channelz:call_counters(),
                handler_shutdown => maps:get(handler_shutdown, Opts, 5000)},
     ProtoOpts = maps:merge(
                   #{protocols => protocols(grpc_web(Opts)),
@@ -211,6 +227,7 @@ validate(Opts) ->
                                        (is_map(V) andalso is_binary(maps:get(cors, V, <<>>))
                                         andalso maps:size(maps:without([cors], V)) =:= 0) end},
               {max_recv_window, fun(V) -> is_integer(V) andalso V > 0 end},
+              {channelz, fun erlang:is_boolean/1},
               {max_pending, fun(V) -> is_integer(V) andalso V > 0 end}],
     lists:foreach(fun({K, Ok}) ->
                           case maps:find(K, Opts) of
@@ -262,7 +279,11 @@ builtin_services(Opts, Health, Reflection) ->
                                          #{module => bgs_reflection, pb => grpc_reflection_v1alpha_reflection_pb}};
             false -> #{}
         end,
-    maps:merge(maps:merge(H, R), Services).
+    C = case maps:get(channelz, Opts, false) of
+            true -> #{<<"grpc.channelz.v1.Channelz">> => #{module => bgs_channelz, pb => grpc_channelz_v1_channelz_pb}};
+            false -> #{}
+        end,
+    maps:merge(maps:merge(maps:merge(H, R), C), Services).
 
 add_alpn(#{socket_opts := S} = T, Web) ->
     Protocols = case Web of

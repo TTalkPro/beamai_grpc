@@ -20,6 +20,10 @@
 - **keepalive（A8）**：`keepalive => #{time, timeout, permit_without_calls}`。连上后每 `time` 毫秒
   检查一次，有进行中的调用（或 `permit_without_calls`）就 `gun:ping/1`，`timeout`（缺省 20 s）内没有
   ping_ack 就关连接；too_many_pings 时 `time` 翻倍。`time` 不小于 10 s（`min_time` 可调，测试用）。
+- **channelz**（designs/channelz.md）：起来时登记 subchannel（父实体是选项 `channelz_parent`），每个连上的
+  gun 连接登记一个 socket（拥有者是 gun 进程）；状态变化记 trace。计数都在 Counter 里（`bgc_call` 增减）：
+  1 进行中、2～5 调用 started / succeeded / failed / 最近开始时间（按尝试计）、6～13 当前连接的
+  streams started / succeeded / failed、messages sent / received、最近开流 / 发 / 收消息时间（换连接时清零）。
 """.
 -behaviour(gen_statem).
 
@@ -69,14 +73,24 @@ init({Channel, Addr, Opts}) ->
                  T -> max(T, maps:get(min_time, Ka, 10000))
              end,
     {ok, idle, #{channel => Channel, addr => Addr, opts => Opts, conn => undefined, mref => undefined,
-                 counter => counters:new(1, [write_concurrency]),
+                 counter => counters:new(13, [write_concurrency]),
                  backoff => bgc_backoff:new(maps:get(backoff, Opts, #{})), retry_at => undefined,
                  ka_time => KaTime, ka_timeout => maps:get(timeout, Ka, 20000),
                  ka_permit => maps:get(permit_without_calls, Ka, false), ping => undefined,
-                 notify => notify_goaway(), last_conn => undefined, penalized => undefined}}.
+                 notify => notify_goaway(), last_conn => undefined, penalized => undefined,
+                 cz_id => cz_register(Addr, Opts)}}.
+
+cz_register(Addr, Opts) ->
+    Self = self(),
+    Id = bg_channelz:register(subchannel, maps:get(channelz_parent, Opts, 0), addr_name(Addr),
+                              fun() -> cz_data(Self, Addr) end, Self),
+    bg_channelz:trace(Id, info, "Subchannel created"),
+    Id.
 
 handle_event({call, From}, state, St, _D) ->
     {keep_state_and_data, [{reply, From, St}]};
+handle_event({call, From}, cz_counter, St, #{counter := C}) ->
+    {keep_state_and_data, [{reply, From, {St, C}}]};
 handle_event({call, From}, info, St, #{addr := A, ka_time := K}) ->
     {keep_state_and_data, [{reply, From, #{state => St, address => A, keepalive_time => K,
                                            goaway_notify => notify_goaway()}}]};
@@ -111,6 +125,7 @@ handle_event({call, From}, {goaway, C, Code}, _St, D) ->
 
 %% gun 的消息
 handle_event(info, {gun_up, C, http2}, connecting, #{conn := C, backoff := B} = D) ->
+    cz_socket(C, D),
     to(ready, connecting, D#{backoff := bgc_backoff:reset(B)}, keepalive_timer(D));
 handle_event(info, {gun_up, C, Proto}, connecting, #{conn := C} = D) ->
     %% 对端没协商出 h2（例如 TLS 没有 ALPN h2）
@@ -234,12 +249,84 @@ drop(#{mref := M, conn := C} = D) ->
     _ = is_reference(M) andalso demonitor(M, [flush]),
     D#{conn := undefined, mref := undefined, last_conn := case C of undefined -> maps:get(last_conn, D); _ -> C end}.
 
+%%--------------------------------------------------------------------
+%% channelz
+
+addr_name({unix, Path}) -> ["unix:", Path];
+addr_name({Host, Port}) when is_tuple(Host) -> io_lib:format("~ts:~b", [inet:ntoa(Host), Port]);
+addr_name({Host, Port}) -> io_lib:format("~ts:~b", [Host, Port]).
+
+%% 查询时调用（在查询方进程里）：问 subchannel 要状态与计数器
+cz_data(Pid, Addr) ->
+    {St, C} = gen_statem:call(Pid, cz_counter, 1000),
+    M = #{calls_started => counters:get(C, 2), calls_succeeded => counters:get(C, 3),
+          calls_failed => counters:get(C, 4), state => bg_channelz:state(St),
+          target => unicode:characters_to_binary(addr_name(Addr))},
+    case counters:get(C, 5) of
+        0 -> M;
+        T -> M#{last_call_started_timestamp => bg_channelz:timestamp(T)}
+    end.
+
+%% 连上：清零连接级计数，登记 socket（gun 进程退出即注销）
+cz_socket(Conn, #{counter := C, cz_id := Parent, addr := Addr}) ->
+    [counters:put(C, I, 0) || I <- lists:seq(6, 13)],
+    Static = try gun:info(Conn) of
+                 #{socket := Sock, transport := T} ->
+                     Mod = case T of tcp -> inet; tls -> ssl end,
+                     Sec = case T of
+                               tls -> #{model => {tls, tls_info(Sock)}};
+                               tcp -> undefined
+                           end,
+                     #{local => bg_channelz:address(ok_val(Mod:sockname(Sock))),
+                       remote => bg_channelz:address(ok_val(Mod:peername(Sock))), security => Sec}
+             catch _:_ -> #{}
+             end,
+    Name = addr_name(Addr),
+    _ = bg_channelz:register(socket, Parent, Name,
+                             fun() -> Static#{data => socket_data(C),
+                                              remote_name => unicode:characters_to_binary(Name)} end, Conn),
+    ok.
+
+ok_val({ok, V}) -> V;
+ok_val(_) -> undefined.
+
+tls_info(Sock) ->
+    Cipher = case ssl:connection_information(Sock, [selected_cipher_suite]) of
+                 {ok, [{selected_cipher_suite, CS}]} -> #{cipher_suite => {other_name, cipher_name(CS)}};
+                 _ -> #{}
+             end,
+    Remote = case ssl:peercert(Sock) of
+                 {ok, Der} -> #{remote_certificate => Der};
+                 _ -> #{}
+             end,
+    maps:merge(Cipher, Remote).
+
+cipher_name(CS) ->
+    try unicode:characters_to_binary(ssl:suite_to_str(CS))
+    catch _:_ -> unicode:characters_to_binary(io_lib:format("~0tp", [CS]))
+    end.
+
+socket_data(C) ->
+    D = #{streams_started => counters:get(C, 6), streams_succeeded => counters:get(C, 7),
+          streams_failed => counters:get(C, 8), messages_sent => counters:get(C, 9),
+          messages_received => counters:get(C, 10)},
+    lists:foldl(fun({I, K}, Acc) ->
+                        case counters:get(C, I) of
+                            0 -> Acc;
+                            T -> Acc#{K => bg_channelz:timestamp(T)}
+                        end
+                end, D, [{11, last_local_stream_created_timestamp}, {12, last_message_sent_timestamp},
+                         {13, last_message_received_timestamp}]).
+
 unwrap({shutdown, R}) -> R;
 unwrap(R) -> R.
 
-%% 换状态：通知 channel、发 telemetry
+%% 换状态：通知 channel、发 telemetry、记 channelz trace
 to(New, Old, D, Actions) ->
     notify(New, Old, D),
+    _ = New =/= Old andalso
+        bg_channelz:trace(maps:get(cz_id, D, 0), info,
+                          io_lib:format("Subchannel state change to ~ts", [string:uppercase(atom_to_list(New))])) =:= ok,
     case New of
         Old -> {keep_state, D, Actions};
         _ -> {next_state, New, D, Actions}
