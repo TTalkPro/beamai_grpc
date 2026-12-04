@@ -13,7 +13,7 @@
   `{goaway, Code, _}`，之后新开的流 `closing`）。调用方看到时调 `goaway/3`：这里丢开这个连接
   （不关，让 gun 把进行中的流做完再自己退出）回 `idle`；Code 是 `enhance_your_calm` 时按
   too_many_pings 处理（拿不到 debug data，只能按错误码判断）。
-  gun 支持 http2 选项 `notify_goaway` 时（`patches/gun-2.8.0-notify-goaway.patch`，等上游；运行时用
+  gun 支持 http2 选项 `notify_goaway` 时（TTalkPro/gun 的 tag 2.8.0-patch 有；运行时用
   `gun_http2:check_options/1` 探测）打开它：收到 `{gun_notify, Conn, goaway, #{error_code, debug_data}}`
   就回 `idle`，空闲连接上的 GOAWAY 也能发现，too_many_pings 按 A8 看 debug data，流上的报告只用来
   在通知到达之前不再选这个连接；
@@ -250,7 +250,7 @@ gun_opts(Opts, Timeout, Notify) ->
         tls -> Base#{transport => tls, tls_opts => maps:get(tls_opts, Opts, [])}
     end.
 
-%% gun 是否认 http2 选项 notify_goaway（patches/gun-2.8.0-notify-goaway.patch，等上游）；不认的 gun
+%% gun 是否认 http2 选项 notify_goaway（TTalkPro/gun 2.8.0-patch 有）；不认的 gun
 %% 给了会让 gun:open 报 options 错误
 notify_goaway() ->
     case persistent_term:get({?MODULE, notify_goaway}, undefined) of

@@ -13,7 +13,7 @@ see GOAWAY on a connection with no affected streams, nor the debug data
 (gRFC A8 needs "too_many_pings").
 
 Apply in the gun source root: patch -p1 < gun-2.8.0-notify-goaway.patch
-(beamai_grpc does not ship a patched gun; see designs/grpc-client.md §10.)
+(beamai_grpc depends on https://github.com/TTalkPro/gun tag 2.8.0-patch, which contains it.)
 
 diff --git a/src/gun.erl b/src/gun.erl
 index f1ea344..a2b6362 100644

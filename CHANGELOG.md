@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 依赖：gun 改用 fork https://github.com/TTalkPro/gun 的 tag `2.8.0-patch`（HTTP/2 选项 `notify_goaway`），
+  cowlib 改用 master 分支（这个 gun 需要）；空闲连接上的 too_many_pings 现在也能发现。
 - ORCA（gRFC A51）：服务端选项 `orca => #{recorder, per_call, oob, min_report_interval}`，按服务端 / 按调用记录负载
   （`bgs_orca`），每个调用的报告放进 trailer `endpoint-load-metrics-bin`，OOB 服务 `xds.service.orca.v3.OpenRcaService`；
   客户端 `bgc_orca:load_report/1`。

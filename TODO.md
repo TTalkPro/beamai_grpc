@@ -6,10 +6,9 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 
 ## 等上游
 
-- [ ] **客户端 GOAWAY 通知**：gun 2.8.0 不把 GOAWAY 告诉连接的 owner，too_many_pings 只能在有流被 GOAWAY 取消时发现。
-  客户端已按运行时探测自动启用 `notify_goaway`，gun 发版支持后无需改代码；届时去掉 README 里的已知限制、
-  确认 `bgc_conn_SUITE:too_many_pings_idle` 不再跳过。不 fork、不随仓库带补丁版 gun、暂不提上游 PR
-  （补丁仅作参考：`patches/gun-2.8.0-notify-goaway.patch`）。（[grpc-client.md §10](designs/grpc-client.md)）
+- [x] **客户端 GOAWAY 通知**：依赖改用 fork TTalkPro/gun 的 tag `2.8.0-patch`（加了 `notify_goaway`）+ cowlib master，
+  客户端按运行时探测自动启用，`bgc_conn_SUITE:too_many_pings_idle` 不再跳过。发布前要定：等上游发版，或 hex 发布前
+  换掉 git 依赖（hex 包不能依赖 git）。上游 PR 由仓主提。（[grpc-client.md §10](designs/grpc-client.md)）
 - [ ] **客户端精确发送背压**：gun 的 event_handler 看不到 DATA 帧何时写出，做不到；等 gun 的 `stream_info`
   暴露流的本地发送缓冲大小后接上，同样按探测启用。（[grpc-client.md §11](designs/grpc-client.md)）
 - [ ] **服务端 ping strike 与主动 PING**：cowboy 直接回 PING ACK、没有回调，需要 cowboy 加选项；目前靠
@@ -77,7 +76,7 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 - [ ] 发布到 hex：beamai_protobuf、beamai_protoc、rebar3_beamai_grpc、beamai_grpc、beamai_grpc_server、beamai_grpc_client。
 - [ ] 推送：本地 main 领先 origin 若干提交，未推送。
 
-## 审查修复（2026-12-04，未提交）
+## 审查修复（2026-12-04，已提交 b99ed20）
 
 M12 已完成条目审查出的约 30 个问题已修复（grpc-web、连接年龄、hedging、records、protoc 插件、bootstrap 检查），
 清单见 [tasks/M12-later.md](tasks/M12-later.md) 末节。注意一处用法变化：protoc 插件要用

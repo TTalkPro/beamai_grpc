@@ -193,8 +193,10 @@ channel 空闲、service config / 重试、透明重试在 M10。
     subchannel 记住最近的连接，按它记 too_many_pings（每个连接最多翻倍一次）。
   - 根治要靠 gun 提供 GOAWAY 通知。`patches/gun-2.8.0-notify-goaway.patch` 是对 gun 2.8.0 的补丁：新的
     http2 选项 `notify_goaway`（照 `notify_settings_changed` 的做法，缺省关），收到 GOAWAY 时给 owner 发
-    `{gun_notify, ConnPid, goaway, #{last_stream_id, error_code, debug_data}}`。**仓主定（2026-12-03）：
-    本仓不带补丁版 gun（不 fork、不放进仓库），也先不提上游 PR，等上游发版。**
+    `{gun_notify, ConnPid, goaway, #{last_stream_id, error_code, debug_data}}`。**仓主定（2026-12-04）：
+    依赖改用 fork https://github.com/TTalkPro/gun 的 tag `2.8.0-patch`（含这个补丁）。这个 tag 基于 gun master，
+    要配 cowlib master，所以 beamai_grpc_client 同时依赖 cowlib 的 master 分支（cowboy 也一起用它，lock 钉提交）；
+    开发阶段先这样，发布前再定。补丁也向上游提 PR。**
   - subchannel 已经支持这个通知：启动时用 `gun_http2:check_options(#{notify_goaway => true})` 探测，
     gun 认这个选项才打开（不认的 gun 给了会让 `gun:open` 报 options 错误）。打开后：收到通知就回
     idle，空闲连接上的 GOAWAY 也能发现；too_many_pings 按 A8 要求 `enhance_your_calm` 且 debug data 是
