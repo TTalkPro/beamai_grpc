@@ -12,8 +12,10 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 - [x] **客户端精确发送背压**：gun 补丁（`stream_info` 返回 `local_buffer_size`，`patches/gun-stream-info-local-buffer-size.patch`）
   已打在 .13 的 fork 上（未提交，待仓主提交并重打 tag；tag 里有之前相关测试才不跳过）；`bgc_call` 按它等待。
   （[grpc-client.md §11](designs/grpc-client.md)）
-- [ ] **服务端 ping strike 与主动 PING**：cowboy 直接回 PING ACK、没有回调，需要 cowboy 加选项；目前靠
-  `max_received_frame_rate` 粗略限制，死连接用 TCP keepalive 兜底。（[grpc-server.md §12](designs/grpc-server.md)）
+- [x] ~~**服务端 ping strike 与主动 PING**~~ **不做（仓主定，2026-12-04）**：cowboy 在连接进程里直接回 PING ACK、
+  没有回调，也不能主动发 PING，做它要 fork cowboy；这项只是保护性的（防 PING 洪水、早发现死连接），不影响协议
+  正确性与互通，不值得 fork。现状够用：`max_received_frame_rate` 粗略限制，死连接靠 `idle_timeout` 与 TCP
+  keepalive 兜底。（[grpc-server.md §12](designs/grpc-server.md)）
 
 ## 服务端
 
@@ -30,14 +32,15 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 
 ## 性能
 
-- [ ] **连接进程开销**：单连接小消息 unary 落后 grpcbox 约 10%（最初测得约 1/3），连接进程占约九成 reductions。
+- [x] **连接进程开销**（本仓能做的已做，其余不做）：单连接小消息 unary 落后 grpcbox 约 10%（最初测得约 1/3），连接进程占约九成 reductions。
   （[bench-grpc.md](designs/bench-grpc.md)）
   - [x] 本仓可改（约 3%）：固定响应头预先编码、metadata 校验与 cowlib 去重；`bg_codec:lookup/1`、
     `parse_content_type` 对常见 content-type 走快速路径（省掉 `string:lowercase`）。
     → 已做：常见 content-type / subtype 的快速路径、`grpc-accept-encoding` 缓存在 persistent_term、
     服务端固定响应头每个流只算一次、收请求头时先判保留键再判键是否合法。
     已重测（designs/bench-grpc.md 第三次运行）：单连接空消息 unary 落后 grpcbox 9%（之前 13%），收益在噪声范围内。
-  - [ ] 要改上游：每个 RPC 4 次 socket 写的合并（cowboy）、hpack 动态表用列表查找、每次发送遍历全部流算连接缓冲（cowlib）。
+  - [x] ~~要改上游：每个 RPC 4 次 socket 写的合并（cowboy）、hpack 动态表用列表查找、每次发送遍历全部流算连接缓冲（cowlib）。~~
+    **不做（仓主定，2026-12-04）**：要 fork cowboy / cowlib，而差距（9%）已在噪声范围内，不值得。
 - [x] 基准补一组 grpcbox 调大 `initial_window_size` 后的 256 KiB 数据（现在它的 interop 配置固定 64 KiB，对它不完全公平）。
   → 已做：`test/bench/run.sh` 加了 `grpcbox_bigwin` 对照（窗口 1 MiB），实测 **rps 没变**（575 → 537），
   说明 256 KiB 的差距不是流控窗口造成的；designs/bench-grpc.md 的观察 2 已改。

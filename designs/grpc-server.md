@@ -223,7 +223,7 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 | MAX_CONNECTION_AGE | **不需要改 cowboy**。`sys:terminate(ConnPid, Reason, T)` 让 cowboy 的连接进程走 `initiate_closing`，与停机时一样发 GOAWAY、等进行中的流结束（实测：GOAWAY 后已开的双向流照常收发，新调用走新连接，旧连接在流结束后退出）。实现：每个 server 一个进程，定期 `ranch:procs(Ref, connections)`，记下首次看到的时间，到期（加 ±10% 抖动）后在单独的进程里 `sys:terminate`；`MAX_CONNECTION_AGE_GRACE` 到期仍未退出就 `exit(Pid, kill)`。精度是扫描间隔（取 age 的 1/10，最少 1 s）。工作量小，排进 M12。 |
 | MAX_CONNECTION_IDLE | 已有，映射到 cowboy 的 `idle_timeout`（M8）。 |
 | 服务端主动 PING | cowboy 没有。死连接用 TCP keepalive（ranch `socket_opts` 里 `{keepalive, true}`）兜底；HTTP/2 层的 PING 要改 cowboy。 |
-| ping strike（PING 太频繁回 ENHANCE_YOUR_CALM） | cowboy 在连接进程里直接回 PING ACK，没有回调，只能靠 `max_received_frame_rate` 粗略限制。精确实现要给 cowboy 加选项（例如按 PING 计数的速率上限），等于改上游。暂不做；需要时先给 cowboy 提 issue。 |
+| ping strike（PING 太频繁回 ENHANCE_YOUR_CALM） | cowboy 在连接进程里直接回 PING ACK，没有回调，只能靠 `max_received_frame_rate` 粗略限制。精确实现要给 cowboy 加选项（例如按 PING 计数的速率上限），等于 fork cowboy。**仓主定（2026-12-04）：不做**——只是保护性的，不影响正确性与互通，不值得为它 fork cowboy。 |
 | 自己写连接进程 | 不值得：要重做 cowboy_http2 的流量控制、设置协商、优雅关闭，只为了 ping strike。 |
 
 **M12 补上的部分**：

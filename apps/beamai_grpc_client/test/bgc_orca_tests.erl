@@ -85,3 +85,22 @@ policy_test() ->
     {[], St3} = bgc_lb_weighted_round_robin:update([], St),
     {[{connect, p}], _} = bgc_lb_weighted_round_robin:exit_idle([{p, idle}], St3),
     ?assertEqual([0.0], bgc_lb_weighted_round_robin:weights([{self(), cnt()}], St)).
+
+%% 后端给的值不可信：极大、极小、负数、非有限值都不能让调用 / subchannel / channel 崩
+untrusted_values_test() ->
+    Cfg = (bgc_orca:default_config())#{blackout_period => 0},
+    Now = erlang:system_time(millisecond),
+    W = fun(Rep) -> C = cnt(), ok = bgc_orca:record(C, Rep), bgc_orca:weight(C, Cfg, Now + 1) end,
+    %% 1e13 以上 ×1e6 存整数会溢出 counters
+    ?assert(W(#{cpu_utilization => 0.5, rps_fractional => 1.0e20}) > 1.0e19),
+    %% 负 eps 曾让分母为 0
+    ?assertEqual(2.0, W(#{application_utilization => 0.5, rps_fractional => 1.0, eps => -0.5})),
+    %% 极小的 utilization 不再舍成 0
+    ?assert(W(#{cpu_utilization => 1.0e-9, rps_fractional => 1.0}) > 1.0e8),
+    %% 非有限值（解码后是原子）：忽略
+    ?assertEqual(0.0, W(#{cpu_utilization => infinity, rps_fractional => 1.0})),
+    ?assertEqual(0.0, W(#{cpu_utilization => 0.5, rps_fractional => nan})).
+
+%% 权重不变时调度表不变（publish 才不会每次都替换 persistent_term）
+schedule_stable_test() ->
+    ?assertEqual(bgc_channel:schedule([1.0, 3.0, 2.0]), bgc_channel:schedule([1.0, 3.0, 2.0])).

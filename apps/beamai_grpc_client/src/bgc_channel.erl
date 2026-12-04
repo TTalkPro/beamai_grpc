@@ -207,13 +207,17 @@ oob_sync(#{subs := Subs} = S) ->
     S.
 
 %% 策略要周期重算选择器（权重）时起定时器
+%% 每次换策略 / 配置都换一个标记，旧的定时器到了也不再续（不会叠出多条定时链）
 schedule_lb_tick(#{lb := Lb, lb_st := LbSt} = S) ->
     _ = code:ensure_loaded(Lb),
     case erlang:function_exported(Lb, update_period, 1) of
-        true -> erlang:send_after(Lb:update_period(LbSt), self(), lb_tick);
-        false -> ok
-    end,
-    S.
+        true ->
+            Tag = make_ref(),
+            _ = erlang:send_after(Lb:update_period(LbSt), self(), {lb_tick, Tag}),
+            S#{lb_tick => Tag};
+        false ->
+            S#{lb_tick => undefined}
+    end.
 
 -doc false.
 %% 按权重的调度表（gRFC A58 的 EDF）：一轮里每个下标出现的次数与权重成正比，调用方用原子计数在表里轮转。
@@ -227,7 +231,10 @@ schedule(Weights) ->
             Ws = [case W > 0 of true -> W; false -> Mean end || W <- Weights],
             Max = lists:max(Ws),
             Scaled = [max(1, round(W / Max * 100)) || W <- Ws],
-            Q0 = gb_sets:from_list([{rand:uniform() / S, I, 1 / S} || {I, S} <- lists:zip(lists:seq(1, length(Scaled)), Scaled)]),
+            %% 初始 deadline 错开（避免同权重的成片），但取确定值：权重不变时调度表不变，
+            %% publish 写进 persistent_term 的值相同就不会真的替换（替换会触发全局扫描）
+            N = length(Scaled),
+            Q0 = gb_sets:from_list([{(I / (N + 1)) / S, I, 1 / S} || {I, S} <- lists:zip(lists:seq(1, N), Scaled)]),
             list_to_tuple(edf(lists:sum(Scaled), Q0, []))
     end.
 
@@ -239,8 +246,7 @@ edf(N, Q0, Acc) ->
 handle_continue(start, #{parent := Parent} = S) ->
     {subchannels, Sup, _, _} = lists:keyfind(subchannels, 1, supervisor:which_children(Parent)),
     schedule_idle_check(S),
-    _ = schedule_lb_tick(S),
-    {noreply, S#{sup := Sup}}.
+    {noreply, schedule_lb_tick(S#{sup := Sup})}.
 
 handle_call({pick, _WFR, _Deadline}, _From, #{state := ready, picker := P} = S) when tuple_size(element(1, P)) > 0 ->
     {reply, {ok, choose(P)}, S};
@@ -292,9 +298,10 @@ handle_info({'EXIT', Pid, _}, #{resolving := {Pid, _}} = S) ->
     {noreply, S};
 handle_info(resolve, S) ->
     {noreply, refresh(start_resolve(S#{resolve_timer := undefined}))};
-handle_info(lb_tick, S) ->
-    _ = schedule_lb_tick(S),
-    {noreply, refresh(S)};
+handle_info({lb_tick, Tag}, #{lb_tick := Tag} = S) ->
+    {noreply, refresh(schedule_lb_tick(S))};
+handle_info({lb_tick, _}, S) ->
+    {noreply, S};
 handle_info(idle_check, S) ->
     schedule_idle_check(S),
     {noreply, idle_check(S)};
@@ -378,8 +385,7 @@ switch_service_config(SC, #{config := Cfg, opts := Opts, lb := Lb, lb_cfg := LbC
     case lb_policy(SC, Opts) of
         {Lb, LbCfg} -> publish(S1);
         {Lb1, LbCfg1} ->
-            S2 = S1#{lb := Lb1, lb_cfg := LbCfg1, lb_st := Lb1:init(LbCfg1)},
-            _ = schedule_lb_tick(S2),
+            S2 = schedule_lb_tick(S1#{lb := Lb1, lb_cfg := LbCfg1, lb_st := Lb1:init(LbCfg1)}),
             publish(oob_sync(S2))
     end.
 
@@ -488,7 +494,7 @@ set_picker(Pids, #{sub_info := SI, picker := P0, lb := Lb, lb_st := LbSt} = S) -
              end,
     S#{picker := Picker}.
 
-reply_all_ready(#{picker := {Es, _} = P, waiters := Ws} = S) when tuple_size(Es) > 0 ->
+reply_all_ready(#{picker := P, waiters := Ws} = S) when tuple_size(element(1, P)) > 0 ->
     [reply(W, {ok, choose(P)}) || W <- maps:values(Ws)],
     publish(S#{waiters := #{}});
 reply_all_ready(S) ->

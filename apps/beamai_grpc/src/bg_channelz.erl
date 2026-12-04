@@ -40,6 +40,7 @@ register(Kind, Parent, Name, Data, Owner) ->
     case whereis(?MODULE) of
         undefined -> 0;
         _ ->
+            is_pid(Owner) orelse erlang:error({badarg, Owner}),
             try gen_server:call(?MODULE, {register, Kind, Parent, unicode:characters_to_binary(Name), Data, Owner})
             catch exit:_ -> 0
             end
@@ -77,8 +78,10 @@ list(Kind, Parent, Start, Max0) ->
               N when N > 0 -> N;
               _ -> 100
           end,
-    All = lists:sort([E || {Id, #{kind := K, parent := P} = E} <- tab(), is_integer(Id), K =:= Kind,
-                           Id >= Start, Parent =:= any orelse P =:= Parent]),
+    %% 按 id 排（直接排 map 会先比 created 等键，分页时会漏 / 重）
+    All = [E || {_, E} <- lists:keysort(1, [{Id, E} || {Id, #{kind := K, parent := P} = E} <- tab(),
+                                                       is_integer(Id), K =:= Kind, Id >= Start,
+                                                       Parent =:= any orelse P =:= Parent])],
     case length(All) > Max of
         true -> {lists:sublist(All, Max), false};
         false -> {All, true}
@@ -194,7 +197,8 @@ handle_cast({trace, Id, Severity, Desc, Child, Ts}, S) ->
                     severity => case Severity of
                                     info -> 'CT_INFO';
                                     warning -> 'CT_WARNING';
-                                    error -> 'CT_ERROR'
+                                    error -> 'CT_ERROR';
+                                    _ -> 'CT_UNKNOWN'
                                 end},
             Ev = case Child of
                      {channel, C} -> Ev0#{child_ref => {channel_ref, #{channel_id => C}}};

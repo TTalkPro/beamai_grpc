@@ -37,8 +37,10 @@ bgs_orca:record_request_cost(<<"db">>, 3).
     这个连接上不再开（记 channelz trace、写 error 日志）；其他结束按退避重开，收到报告后退避清零；连接断开 /
     GOAWAY 时随连接结束；间隔变了就取消重开。
 - 报告只记 A58 用到的量：utilization（`application_utilization`，为 0 时 `cpu_utilization`）、qps、eps，
-  以及两个时间（最近一次有效报告、`non_empty_since`），都在 subchannel 的 `counters` 里（下标 14～18），
-  调用方直接写，不经过任何进程。utilization 或 qps 为 0 的报告忽略。
+  以及两个时间（最近一次有效报告、`non_empty_since`），都在 subchannel 的 `counters` 里（下标 14～18；
+  三个量存 float 的 64 位位模式，不丢精度、不溢出），调用方直接写，不经过任何进程。
+- 值来自后端，不可信：utilization 或 qps 不是正的有限值的报告忽略，负的 eps 按 0，算出的权重不是正的有限值按 0。
+  五个下标逐个写，并发的两份报告可能各取一半（只影响一次权重，下一份报告就纠正）。
 
 ## 3. weighted_round_robin（A58）
 

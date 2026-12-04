@@ -114,7 +114,9 @@ handle_event(info, {gun_response, C, R, IsFin, Status, Hs}, ready, #{conn := C, 
         {nofin, {ok, #{encoding := Enc}}} ->
             {keep_state, D#{oob_frame := bg_frame:new(#{encoding => Enc})}};
         {fin, _} when Status =:= 200 -> oob_ended(bg_error:from_trailers(Hs, 200), D);
-        {_, {error, E}} -> oob_ended({error, E}, D)
+        {fin, {error, E}} -> oob_ended({error, E}, D);
+        %% 流还开着（例如 200 但 content-type 不对）：先取消，免得重开时留下一条没人管的流
+        {nofin, {error, E}} -> oob_ended({error, E}, oob_stop(D))
     end;
 handle_event(info, {gun_data, C, R, IsFin, Data}, ready, #{conn := C, oob_ref := R, counter := Cnt} = D) ->
     case bg_frame:push(Data, maps:get(oob_frame, D)) of

@@ -271,9 +271,11 @@ channel 空闲、service config / 重试、透明重试在 M10。
 
 - gun：`gun:stream_info/2` 对 HTTP/2 流多返回 `local_buffer_size`（`cow_http2_machine:get_stream_local_buffer_size/2`，
   因流控排在 gun 里、还没写出 socket 的请求体字节数）；
-- `bgc_call`：每 `send_buffer` 字节的同步点上，`local_buffer_size` 超过 `send_buffer` 就等（退避重查 1～50 ms），
-  这条流 / 连接上出现结束消息（trailers、Trailers-Only、流错误、连接错误、连接进程 DOWN）或 deadline 到了就不再等，
-  把这些消息放回邮箱并立刻处理，之后的 `send` 直接报错。一条流在 gun 里最多积压约 2 × `send_buffer`；
+- `bgc_call`：每 `send_buffer` 字节的同步点上，`local_buffer_size` 超过 `send_buffer` 就等（每 1～10 ms 重查）。
+  等的时候照常处理到来的消息（与 `recv` 同一套 `wait/3`）：别的 hedge 的响应能提交、hedge 定时器和 deadline 照常触发、
+  流结束就结束调用，调用结束或这次尝试没了就不再等，之后的 `send` 直接报错。一条流在 gun 里最多积压约 2 × `send_buffer`；
+- 与 grpc-go 一样，被对端流控挡住的 `send` 会一直等（没有 deadline 时可能永远）：双向流里先发完再读、服务端逐条回显，
+  发送量超过两边的窗口就会互相等。这是有界缓冲的代价，用 deadline 或边发边读避免；
 - 不给这个键的 gun 只做邮箱同步（原来的近似），不用探测；
 - 测试：`bgc_SUITE` 的 `send_backpressure`（handler 睡 1 s、扣着窗口，40 × 64 KiB 的发送等了约 1 s）、
   `send_backpressure_deadline`（等的时候 deadline 到，之后的 send 报 deadline_exceeded）；gun 没有这个键时跳过。

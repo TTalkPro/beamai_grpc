@@ -85,6 +85,7 @@ stop(Name) ->
     Health = health_enabled(Name),
     _ = Health andalso beamai_grpc_health:shutdown(Name),
     ok = bgs_conn_age:stop(Name),
+    _ = persistent_term:erase({bgs_channelz, Name}),
     Res = try ranch:suspend_listener(ref(Name)) of
               ok -> ranch:stop_listener(ref(Name));
               {error, not_found} -> {error, not_found}

@@ -12,8 +12,10 @@ gun stream ref、拆帧缓冲、已解出未取走的消息、响应头、结果
   消息）时才 `gun:update_flow/3` 补回收到的帧数。
 - **发送背压**：每交给 gun `send_buffer` 字节做一次同步调用（`gun:stream_info/2`），保证 gun 的邮箱
   不会无限堆积；gun 在返回里给出 `local_buffer_size`（因 HTTP/2 流控还排在 gun 里、没写出 socket 的
-  字节数，TTalkPro/gun 有）时，超过 `send_buffer` 就等它降下来（退避重查，1～50 ms），流结束、连接断开、
-  deadline 到时不再等。所以一条流在 gun 里最多积压约 2 × `send_buffer`。不给这个键的 gun 只做邮箱同步。
+  字节数，TTalkPro/gun 有）时，超过 `send_buffer` 就等它降下来（每 1～10 ms 重查）。等的时候照常处理到来的
+  消息：别的 hedge 的响应、hedge 定时器、deadline、流结束都照常生效，调用结束就不再等。一条流在 gun 里最多
+  积压约 2 × `send_buffer`。不给这个键的 gun 只做邮箱同步。与 grpc-go 一样，`send` 被对端的流控挡住时会一直
+  等（没有 deadline 时可能是永远）：双向流里先发完再读、而服务端逐条回显的写法，发送量超过两边的窗口就会互相等。
 - **重试（A6）**：一个调用可以有多次尝试。收到响应头之前（没有"提交"）发出去的消息都缓存着
   （上限 `retry_buffer_size`，缺省 256 KiB，超过即提交），重试时在新的流上重放（含 END_STREAM）。
   - 按 retryPolicy 重试：尝试失败的状态在 `retryableStatusCodes` 里、次数没到 `maxAttempts`、
@@ -177,7 +179,7 @@ send(S, Msg0, Opts) ->
                                 Refs ->
                                     %% hedge 时同时发给所有还在飞的尝试
                                     St1 = write_all(St, Refs, Frame),
-                                    {St2, Stopped} = sync_all(S, St1, Refs, byte_size(Frame)),
+                                    {St2, Due} = sync_all(St1, Refs, byte_size(Frame)),
                                     St3 = case buffer(Frame, St2) of
                                               #{committed := true} = B when not map_get(committed, St2) ->
                                                   commit_oldest(B);
@@ -185,10 +187,7 @@ send(S, Msg0, Opts) ->
                                                   B
                                           end,
                                     put_st(S, St3),
-                                    %% 等缓冲时看到了流结束 / 断开 / deadline：先把已到的消息处理掉，
-                                    %% 后续的 send 就会直接报错，不会再往 gun 里堆
-                                    _ = Stopped andalso pump(S),
-                                    ok
+                                    drain(S, Due, maps:get(send_buffer, St3), 1)
                             end;
                         {error, E} ->
                             abort(S, St, E),
@@ -245,50 +244,52 @@ write_all(St, Refs, Frame) ->
                     end
                 end, St, Refs).
 
-%% 每条流各自记发送缓冲的欠账：到上限就跟 gun 同步一次，gun 里排队的字节超过上限时等它降下来
-sync_all(S, St, Refs, N) ->
+%% 每条流各自记发送缓冲的欠账：到上限就要跟 gun 同步（drain/4），返回这些流
+sync_all(St, Refs, N) ->
     Max = maps:get(send_buffer, St),
-    lists:foldl(fun(Ref, {Acc, Stopped}) ->
+    lists:foldl(fun(Ref, {Acc, Due}) ->
                     case att(Acc, Ref) of
-                        undefined -> {Acc, Stopped};
+                        undefined -> {Acc, Due};
                         A ->
                             case maps:get(unsynced, A) + N of
-                                U when U >= Max ->
-                                    R = wait_drain(maps:get(id, S), A, Ref, Max, 1),
-                                    {set_att(Acc, Ref, unsynced, 0), Stopped orelse R =:= stopped};
-                                U -> {set_att(Acc, Ref, unsynced, U), Stopped}
+                                U when U >= Max -> {set_att(Acc, Ref, unsynced, 0), [Ref | Due]};
+                                U -> {set_att(Acc, Ref, unsynced, U), Due}
                             end
                     end
-                end, {St, false}, Refs).
+                end, {St, []}, Refs).
 
-
-%% 等 gun 里这条流排队的字节降到 Max 以下。等的时候流结束（trailers / 错误）、连接断开、deadline
-%% 到了就不再等：把看到的消息放回邮箱（这些都是这条流 / 连接上的最后一条消息，次序不受影响），
-%% 由 pump/1 照常处理。
-wait_drain(Id, #{conn := Conn, mref := MRef} = A, Ref, Max, Delay) ->
-    case catch gun:stream_info(Conn, Ref) of
-        {ok, #{local_buffer_size := B}} when B > Max ->
-            receive
-                {gun_trailers, Conn, Ref, _} = M -> self() ! M, stopped;
-                {gun_response, Conn, Ref, fin, _, _} = M -> self() ! M, stopped;
-                {gun_error, Conn, Ref, _} = M -> self() ! M, stopped;
-                {gun_error, Conn, _} = M -> self() ! M, stopped;
-                {'DOWN', MRef, process, Conn, _} = M -> self() ! M, stopped;
-                {timeout, _, {bgc_deadline, Id}} = M -> self() ! M, stopped
-            after Delay ->
-                wait_drain(Id, A, Ref, Max, min(Delay * 2, 50))
+%% 跟 gun 同步：gun 的 stream_info 是同步调用，保证 gun 的邮箱不堆积；gun 给出 local_buffer_size
+%% 时，还要等这条流在 gun 里排队的字节降到 Max 以下。等的时候照常处理到来的消息（wait/3）：
+%% 别的 hedge 的响应、hedge 定时器、deadline、流结束都照常生效；调用结束或这次尝试没了就不再等。
+%% 每 1～10 ms 重查一次（对端读走数据时没有消息通知调用方）。
+drain(_S, [], _Max, _Delay) -> ok;
+drain(S, Refs, Max, Delay) ->
+    case get_st(S) of
+        #{result := undefined} = St ->
+            case [Ref || Ref <- Refs, queued_over(att(St, Ref), Ref, Max)] of
+                [] -> ok;
+                Due ->
+                    pump(S, erlang:monotonic_time(millisecond) + Delay),
+                    drain(S, Due, Max, min(Delay * 2, 10))
             end;
         _ ->
             ok
     end.
 
-%% 处理邮箱里已经到了的消息，直到没有或调用已结束
-pump(S) ->
+queued_over(undefined, _Ref, _Max) -> false;
+queued_over(#{conn := Conn}, Ref, Max) ->
+    case catch gun:stream_info(Conn, Ref) of
+        {ok, #{local_buffer_size := B}} -> B > Max;
+        _ -> false
+    end.
+
+%% 处理到 Until 为止到来的消息（调用结束就停）
+pump(S, Until) ->
     case get_st(S) of
         #{result := undefined} = St ->
-            case wait(S, St, erlang:monotonic_time(millisecond)) of
+            case wait(S, St, Until) of
                 timeout -> ok;
-                _ -> pump(S)
+                _ -> pump(S, Until)
             end;
         _ ->
             ok
@@ -649,7 +650,7 @@ wait(S, St, Until) ->
 wait1(#{id := Id} = S, #{tref := T, atts := Atts} = St, Until) ->
     MRefs = maps:from_list([{maps:get(mref, A), true} || A <- maps:values(Atts)]),
     receive
-        {gun_inform, _C, _R, _, _} -> St;
+        {gun_inform, _C, R, _, _} when is_map_key(R, Atts) -> St;
         {gun_response, _C, R, IsFin, Status, Hs} when is_map_key(R, Atts) ->
             on_response(S, St, R, IsFin, Status, Hs);
         {gun_data, _C, R, IsFin, Data} when is_map_key(R, Atts) ->
@@ -1066,7 +1067,7 @@ finish(S, #{result := undefined, tref := T, t0 := T0, meta := Meta, activity := 
              end,
     bg_telemetry:stop(bg_telemetry:client_rpc(), T0, Meta#{status => Status}),
     bg_channelz:call_ended(maps:get(cz, St0), Status =:= ok),
-    bl_trailer(S, Result),
+    bl_trailer(S, St0, Result),
     St2 = St#{result => Result, tref => undefined, buffer => [], buffer_size => 0},
     put_st(S, St2),
     remember_done(maps:get(id, S)),
@@ -1173,11 +1174,16 @@ bl_start(#{id := Id, method := #{path := Path}, ctx := #{metadata := Md, deadlin
             ok
     end.
 
-bl_trailer(#{id := Id}, Result) ->
+%% 已收到、还没交给调用方的消息先记上（交出时 BL_KEY 已经没了），再记 trailer
+bl_trailer(#{id := Id}, St, Result) ->
     case erase(?BL_KEY(Id)) of
-        undefined -> ok;
-        B ->
+        undefined ->
+            _ = erase(?BL_PEER(Id)),
+            ok;
+        B0 ->
             Peer = erase(?BL_PEER(Id)),
+            B = lists:foldl(fun(Bin, Acc) -> bg_binlog:message(Acc, server, Bin) end, B0,
+                            queue:to_list(maps:get(queue, St, queue:new()))),
             _ = case Result of
                     {ok, Md} -> bg_binlog:trailer(B, ok, undefined, undefined, Md, Peer);
                     {error, E} ->

@@ -169,7 +169,7 @@ start(Sid, Req, Config, Entry, Codec, Parsed, Web) ->
     counters:add(Sock, 1, 1),
     counters:put(Sock, 6, bg_channelz:now_ns()),
     BL = bg_binlog:client_header(bg_binlog:new_call(maps:get(binary_log, Config, undefined), server, Path),
-                                 Md, Path, maps:get(host, Req, undefined), bg_timeout:remaining(Deadline), Peer),
+                                 Md, Path, authority(Req), bg_timeout:remaining(Deadline), Peer),
     Timer = case bg_timeout:remaining(Deadline) of
                 infinity -> undefined;
                 Ms -> erlang:send_after(Ms, self(), {{self(), Sid}, {bgs, deadline}})
@@ -495,3 +495,8 @@ to_map(Hs) ->
     lists:foldl(fun({K, V}, M) ->
                         maps:update_with(K, fun(V0) -> <<V0/binary, ", ", V/binary>> end, V, M)
                 end, #{}, Hs).
+
+%% binary logging 的 authority：cowboy 把 :authority 拆成 host / port，拼回 host:port（与客户端记的一致）
+authority(#{host := H, port := P}) when is_binary(H), is_integer(P) ->
+    <<H/binary, ":", (integer_to_binary(P))/binary>>;
+authority(Req) -> maps:get(host, Req, undefined).
