@@ -30,6 +30,7 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | `max_connection_age` | 不限 | 连接年龄上限（毫秒）：到期给连接发 GOAWAY（`MAX_CONNECTION_AGE`，§12） |
 | `max_connection_age_grace` | `infinity` | 宽限期（毫秒）：发 GOAWAY 之后连接还没结束就杀掉（`MAX_CONNECTION_AGE_GRACE`） |
 | `grpc_web` | `false` | 打开 grpc-web（PROTOCOL-WEB.md）：监听 HTTP/1.1（原生 gRPC 仍走 HTTP/2），只接受 `application/grpc-web[+proto|+json]` / `application/grpc-web-text[+proto|+json]` 的请求；给 `#{cors => Origin}` 时附带 CORS 头 |
+| `binary_log` | 关 | binary logging（gRFC A16，designs/binlog.md）：`#{filter => "*" \| "Svc/*,Svc/M{h:256;m:1024},-Svc/X", sink => fun((binary()) -> any()) \| {Module, Arg}}`；自带文件 sink 见 `bg_binlog_file` |
 | `shutdown_timeout` | `30000` | 优雅停机时等进行中 RPC 的上限 |
 | `handler_shutdown` | `5000` | 流结束后 cowboy 清理 handler 进程的超时 |
 | `auth` | — | `fun(Peer, Headers) -> ok \| {error, grpc_error()}`，在连接进程里调用 |
@@ -173,6 +174,7 @@ listener_args(Name, Opts) ->
                max_connection_age => maps:get(max_connection_age, Opts, infinity),
                max_connection_age_grace => maps:get(max_connection_age_grace, Opts, infinity),
                grpc_web => grpc_web(Opts),
+               binary_log => binary_log(Opts),
                handler_shutdown => maps:get(handler_shutdown, Opts, 5000)},
     ProtoOpts = maps:merge(
                   #{protocols => protocols(grpc_web(Opts)),
@@ -216,6 +218,16 @@ validate(Opts) ->
                               error -> ok
                           end
                   end, Checks).
+
+binary_log(Opts) ->
+    case maps:find(binary_log, Opts) of
+        error -> undefined;
+        {ok, V} ->
+            case bg_binlog:compile(V) of
+                {ok, B} -> B;
+                {error, _} -> error({bad_option, binary_log, V})
+            end
+    end.
 
 %% grpc-web 打开时也监听 HTTP/1.1（浏览器）；原生 gRPC 仍然只走 HTTP/2
 protocols(false) -> [http2];

@@ -23,7 +23,8 @@ service Echo {
 -define(SERVICES, #{<<"bgctest.Echo">> => #{module => bgc_test_impl, pb => bgctest_pb}}).
 
 all() ->
-    [{group, calls}, {group, errors}, {group, features}, {group, flow}, {group, connectivity}, {group, dns}].
+    [{group, calls}, {group, errors}, {group, features}, {group, flow}, {group, connectivity}, {group, dns},
+     {group, binlog}].
 
 groups() ->
     [{calls, [], [unary, unary_metadata, json_codec, server_stream, server_stream_empty, client_stream,
@@ -35,7 +36,8 @@ groups() ->
      {flow, [], [recv_backpressure, large_client_stream]},
      {connectivity, [], [channel_state, unavailable_no_server, wait_for_ready, wait_for_ready_deadline,
                          reconnect, connection_lost, pick_first_fallback, stop_channel, tls]},
-     {dns, [], [dns_authority, dns_txt_disabled_by_default, dns_txt_config, dns_txt_updates]}].
+     {dns, [], [dns_authority, dns_txt_disabled_by_default, dns_txt_config, dns_txt_updates]},
+     {binlog, [], [binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter, binlog_bad_option]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([beamai_grpc_client, beamai_grpc_server]),
@@ -61,7 +63,9 @@ end_per_suite(_Config) ->
 init_per_testcase(Case, Config) ->
     persistent_term:put({bgc_test, owner}, self()),
     case lists:member(Case, [unavailable_no_server, wait_for_ready, wait_for_ready_deadline, reconnect,
-                             connection_lost, pick_first_fallback, compression_response, tls, http_status]) of
+                             connection_lost, pick_first_fallback, compression_response, tls, http_status,
+                             binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter,
+                             binlog_bad_option]) of
         true -> Config;   %% 自己起 channel / server
         false ->
             {ok, _} = beamai_grpc_client:start_channel(Case, {"localhost", ?config(port, Config)}, opts(Case)),
@@ -560,3 +564,138 @@ dns_txt_updates(Config) ->
     after
         bgc_fake_dns:stop(Dns)
     end.
+
+%%--------------------------------------------------------------------
+%% binary logging（designs/binlog.md）：服务端与客户端各自的 sink 把条目发回测试进程
+
+-define(BL_PB, grpc_binlog_v1_binarylog_pb).
+
+binlog_opts(Filter) ->
+    Self = self(),
+    fun(Who) -> #{filter => Filter, sink => fun(E) -> Self ! {binlog, Who, E} end} end.
+
+%% 起一对按 Filter 记录的服务端 / channel（名字都是 Case），可另加服务端选项
+binlog_pair(Case, Filter, SrvOpts) ->
+    BL = binlog_opts(Filter),
+    {ok, _} = beamai_grpc_server:start(Case, SrvOpts#{port => 0, services => ?SERVICES, binary_log => BL(server)}),
+    {ok, _} = beamai_grpc_client:start_channel(Case, {"localhost", beamai_grpc_server:port(Case)},
+                                               #{binary_log => BL(client)}),
+    Case.
+
+%% 等某一方的条目，直到出现 Last 类型的事件
+binlog_entries(Who, Last) -> binlog_entries(Who, Last, []).
+
+binlog_entries(Who, Last, Acc) ->
+    receive
+        {binlog, Who, Bin} ->
+            E = ?BL_PB:decode_msg(Bin, 'grpc.binarylog.v1.GrpcLogEntry'),
+            case E of
+                #{type := Last} -> lists:reverse([E | Acc]);
+                _ -> binlog_entries(Who, Last, [E | Acc])
+            end
+    after 5000 -> ct:fail({binlog_timeout, Who, [T || #{type := T} <- lists:reverse(Acc)]})
+    end.
+
+types(Es) -> [list_to_atom(lists:nthtail(11, atom_to_list(T))) || #{type := T} <- Es].
+
+md(#{payload := {_, #{metadata := #{entry := Es}}}}) -> [{K, V} || #{key := K, value := V} <- Es];
+md(_) -> [].
+
+binlog_unary(_Config) ->
+    %% 服务端偏好 gzip：响应帧压缩过，记下来的仍是原始消息
+    Ch = binlog_pair(binlog_unary, "*", #{compression => [<<"gzip">>]}),
+    Big = binary:copy(<<"y">>, 3000),
+    Md = [{<<"x-a">>, <<"1">>}, {<<"x-bin">>, <<0, 255>>}],
+    {ok, Resp, _} = ?C:unary(Ch, #{text => <<"md">>, blob => Big}, #{metadata => Md, timeout => 5000}),
+    Wire = iolist_to_binary(bgctest_pb:encode_msg(Resp, 'bgctest.Msg')),
+    Srv = binlog_entries(server, 'EVENT_TYPE_SERVER_TRAILER'),
+    Cli = binlog_entries(client, 'EVENT_TYPE_SERVER_TRAILER'),
+    Expected = ['CLIENT_HEADER', 'CLIENT_MESSAGE', 'CLIENT_HALF_CLOSE', 'SERVER_HEADER', 'SERVER_MESSAGE',
+                'SERVER_TRAILER'],
+    ?assertEqual(Expected, types(Srv)),
+    ?assertEqual(Expected, types(Cli)),
+    [SH, SM, _, SSH, SSM, ST] = Srv,
+    [CH, CM, _, CSH, CSM, CT] = Cli,
+    %% 两边记的内容一致：方法、metadata、消息字节、状态
+    [?assertMatch(#{payload := {client_header, #{method_name := <<"/bgctest.Echo/Unary">>,
+                                                 timeout := #{seconds := S}}}} when S =< 5, H)
+     || H <- [SH, CH]],
+    ?assertEqual(Md, [KV || {<<"x-", _/binary>>, _} = KV <- md(SH)]),
+    ?assertEqual(Md, [KV || {<<"x-", _/binary>>, _} = KV <- md(CH)]),
+    ?assertEqual([], [K || {<<"grpc-", _/binary>> = K, _} <- md(SH)]),
+    ?assertMatch(#{payload := {client_header, #{authority := <<"localhost:", _/binary>>}}}, CH),
+    ?assertEqual(maps:get(payload, SM), maps:get(payload, CM)),
+    ?assertEqual({message, #{length => byte_size(Wire), data => Wire}}, maps:get(payload, SSM)),
+    ?assertEqual(maps:get(payload, SSM), maps:get(payload, CSM)),
+    ?assertEqual(md(SSH), md(CSH)),
+    ?assertEqual(Md, md(ST)),
+    ?assertEqual(Md, [KV || {<<"x-", _/binary>>, _} = KV <- md(CT)]),
+    [?assertMatch(#{payload := {trailer, #{status_code := 0}}}, T) || T <- [ST, CT]],
+    %% peer：服务端记在 CLIENT_HEADER，客户端记在 SERVER_HEADER
+    ?assertMatch(#{peer := #{ip_port := _}}, SH),
+    ?assertMatch(#{peer := #{ip_port := _}}, CSH),
+    ?assertEqual([], [x || E <- [CH, SSH, ST, CT], is_map_key(peer, E)]),
+    %% 每边一个 call_id，序号连续；logger 正确
+    [?assertEqual([1, 2, 3, 4, 5, 6], [N || #{sequence_id_within_call := N} <- Es]) || Es <- [Srv, Cli]],
+    [?assertEqual(1, length(lists:usort([I || #{call_id := I} <- Es]))) || Es <- [Srv, Cli]],
+    ?assert(lists:all(fun(#{logger := L}) -> L =:= 'LOGGER_SERVER' end, Srv)),
+    ?assert(lists:all(fun(#{logger := L}) -> L =:= 'LOGGER_CLIENT' end, Cli)),
+    %% 失败的调用：状态码、消息与 status details 原样记下
+    {error, _} = ?C:unary(Ch, #{text => <<"error">>}),
+    [#{payload := {trailer, T1}}] = lists:nthtail(3, binlog_entries(server, 'EVENT_TYPE_SERVER_TRAILER')),
+    [#{payload := {trailer, T2}}] = lists:nthtail(3, binlog_entries(client, 'EVENT_TYPE_SERVER_TRAILER')),
+    ?assertMatch(#{status_code := 3, status_message := <<"bad text">>, status_details := <<_, _/binary>>}, T1),
+    ?assertEqual(maps:with([status_code, status_message, status_details], T1),
+                 maps:with([status_code, status_message, status_details], T2)).
+
+%% 没有消息的 server streaming：服务端回 Trailers-Only，没有 SERVER_HEADER；客户端的 peer 记在 trailer 上
+binlog_trailers_only(_Config) ->
+    Ch = binlog_pair(binlog_trailers_only, "*", #{}),
+    {ok, S} = ?C:server_stream(Ch, #{n => 0}),
+    ?assertEqual(eos, bgc:recv(S, 5000)),
+    Expected = ['CLIENT_HEADER', 'CLIENT_MESSAGE', 'CLIENT_HALF_CLOSE', 'SERVER_TRAILER'],
+    ?assertEqual(Expected, types(binlog_entries(server, 'EVENT_TYPE_SERVER_TRAILER'))),
+    Cli = binlog_entries(client, 'EVENT_TYPE_SERVER_TRAILER'),
+    ?assertEqual(Expected, types(Cli)),
+    CT = lists:last(Cli),
+    ?assertMatch(#{peer := #{type := 'TYPE_IPV4', ip_port := _}}, CT),
+    ?assertNotMatch(#{timeout := _}, element(2, maps:get(payload, hd(Cli)))),
+    ?assertEqual([{<<"x-count">>, <<"0">>}], md(CT)).
+
+%% 客户端取消：客户端记 CANCEL（不再记 trailer），服务端看到 RST_STREAM 记 CANCEL
+binlog_stream_cancel(_Config) ->
+    Ch = binlog_pair(binlog_stream_cancel, "*{h}", #{}),
+    {ok, S} = ?C:server_stream(Ch, #{text => <<"sleep">>, n => 10000}),
+    _ = wait_handler(),
+    {ok, _} = bgc:headers(S, 5000),
+    {ok, _} = bgc:recv(S, 5000),
+    ok = bgc:cancel(S),
+    Cli = binlog_entries(client, 'EVENT_TYPE_CANCEL'),
+    ?assertEqual(['CLIENT_HEADER', 'CLIENT_MESSAGE', 'CLIENT_HALF_CLOSE', 'SERVER_HEADER', 'SERVER_MESSAGE',
+                  'CANCEL'], types(Cli)),
+    %% {h}：消息只记长度（空消息不算截断）
+    [?assertMatch(#{payload := {message, #{data := <<>>, length := L}}, payload_truncated := Tr}
+                    when Tr =:= (L > 0), M)
+     || #{type := T} = M <- Cli, T =:= 'EVENT_TYPE_CLIENT_MESSAGE' orelse T =:= 'EVENT_TYPE_SERVER_MESSAGE'],
+    Srv = binlog_entries(server, 'EVENT_TYPE_CANCEL'),
+    ?assertEqual('CANCEL', lists:last(types(Srv))),
+    ?assertNot(lists:member('SERVER_TRAILER', types(Srv))),
+    receive {binlog, client, _} = Extra -> ct:fail({unexpected, Extra}) after 300 -> ok end.
+
+%% 过滤器：排除的方法两边都不记
+binlog_filter(_Config) ->
+    Ch = binlog_pair(binlog_filter, "bgctest.Echo/*,-bgctest.Echo/Unary", #{}),
+    {ok, _, _} = ?C:unary(Ch, #{text => <<"x">>}),
+    receive {binlog, _, _} = M -> ct:fail({unexpected, M}) after 300 -> ok end,
+    {ok, S} = ?C:server_stream(Ch, #{n => 1}),
+    {ok, _, _} = bgc:recv_all(S, 5000),
+    ?assertEqual('SERVER_TRAILER', lists:last(types(binlog_entries(server, 'EVENT_TYPE_SERVER_TRAILER')))),
+    ?assertEqual('SERVER_TRAILER', lists:last(types(binlog_entries(client, 'EVENT_TYPE_SERVER_TRAILER')))).
+
+binlog_bad_option(_Config) ->
+    Bad = #{filter => "*,*", sink => fun(_) -> ok end},
+    ?assertEqual({error, {bad_option, binary_log, Bad}},
+                 beamai_grpc_server:start(binlog_bad_option, #{port => 0, services => ?SERVICES, binary_log => Bad})),
+    %% channel 选项写错时 start_channel 抛错（与 service_config 写错相同）
+    ?assertError({bad_option, binary_log, Bad},
+                 beamai_grpc_client:start_channel(binlog_bad_option, {"localhost", 1}, #{binary_log => Bad})).

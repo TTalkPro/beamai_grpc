@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- binary logging（gRFC A16）：server 与 channel 选项 `binary_log => #{filter => Filter, sink => Sink}`；
+  过滤语法同 `GRPC_BINARY_LOG_FILTER`；sink 是函数、`{Module, Arg}` 或自带的文件 sink `bg_binlog_file`
+  （长度前缀格式，与 grpc-go 相同）。客户端在调用层记录。见 designs/binlog.md。
 - protobuf 文本格式：生成模块导出 `to_text/2,3`、`from_text/2,3`（运行时 `bpb_text`，门面
   `beamai_protobuf:to_text/from_text`）；group / DELIMITED、扩展、Any 展开、保留字段名、未知字段输出
   （`print_unknown`）；conformance 的 text format 套件 909 个全过。生成模块需要重新生成。

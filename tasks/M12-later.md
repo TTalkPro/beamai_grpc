@@ -23,7 +23,10 @@
 - ☑ service config 从 DNS TXT 获取（A2）：channel 选项 `dns_service_config`（缺省关），每次解析另查
   `_grpc_config.<host>`，按 choice 选出配置；dns target 支持 authority（指定 DNS 服务器）。见
   designs/grpc-client.md §12。
-- ☐ binary logging、channelz、ORCA。
+- ☑ binary logging（gRFC A16）：server / channel 选项 `binary_log => #{filter, sink}`，A16 过滤语法（`{h:N;m:M}`、
+  排除）、`GrpcLogEntry` 七种事件、h / m 截断、文件 sink `bg_binlog_file`（与 grpc-go 同格式）；见 designs/binlog.md。
+  测试：`bg_binlog_tests`（35 例）、`bgc_SUITE` 的 binlog 组（5 例，服务端与客户端两边对照）。
+- ☐ channelz、ORCA。
 - ☑ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）：protoc 已解析并链接的
   `FileDescriptorProto` 直接作 IR 生成；支持模块名、oneof、JSON、未知字段与 gRPC 桩参数。
 - ☑ text format 完整实现：运行时 `bpb_text`，生成模块导出 `to_text/2,3`、`from_text/2,3`（与 JSON 共用 `'$json'/1`，

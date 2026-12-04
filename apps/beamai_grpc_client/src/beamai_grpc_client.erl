@@ -29,6 +29,7 @@ Target 写法见 `bgc_resolver`（`dns:///`、`dns://DNS服务器IP[:端口]/`�
 | `retry_buffer_size` | 256 KiB | 重试缓存上限（`bgc_call`） |
 | `http2_opts` | 流窗口 1 MiB、连接窗口 8 MiB | 原样交给 gun |
 | `recv_window` / `send_buffer` | 1 MiB / 1 MiB | 接收背压的窗口；发送方向与 gun 同步的间隔 |
+| `binary_log` | 关 | binary logging（gRFC A16，designs/binlog.md）：`#{filter => "*" \| "Svc/*,Svc/M{h:256;m:1024},-Svc/X", sink => fun((binary()) -> any()) \| {Module, Arg}}`；在调用层记录，重试 / hedging 的各次尝试不单独记 |
 | `backoff` | 规范值 | `bgc_backoff:new/1` 的选项（连接与解析失败的退避） |
 """.
 

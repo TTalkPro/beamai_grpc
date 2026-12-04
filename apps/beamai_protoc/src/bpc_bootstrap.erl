@@ -38,18 +38,20 @@ first_error([F | Fs]) ->
 finish(ok) -> halt(0);
 finish({error, Why}) -> io:format(standard_error, "~ts~n", [Why]), halt(1).
 
--define(RPC_FILES, [<<"google/rpc/code.proto">>, <<"google/rpc/status.proto">>,
-                    <<"google/rpc/error_details.proto">>]).
+-define(RPC_FILES, [{<<"google/rpc/code.proto">>, "google_rpc_"}, {<<"google/rpc/status.proto">>, "google_rpc_"},
+                    {<<"google/rpc/error_details.proto">>, "google_rpc_"},
+                    {<<"grpc/binlog/v1/binarylog.proto">>, "grpc_binlog_v1_"}]).
 
 -doc """
 生成 `beamai_grpc` 提交的 `google_rpc_<基名>_pb`（`google.rpc.Status` 与 error_details，
-grpc-common.md §1 `bg_error`）。它们依赖已有的 `google_protobuf_*_pb`，不需要两轮。
+grpc-common.md §1 `bg_error`）与 `grpc_binlog_v1_binarylog_pb`（binary logging，designs/binlog.md）。它们依赖已有的 `google_protobuf_*_pb`，不需要两轮。
 """.
 -spec run_rpc(write | check, file:filename()) -> ok | {error, iodata()}.
 run_rpc(Mode, OutDir) ->
     Inc = bpc_imports:builtin_dir(),
-    {ok, Result, _} = bpc_front:compile(?RPC_FILES, #{include_paths => [Inc]}),
-    Outs = [bpc_gen_erl:generate(F, Result, #{module_name_prefix => "google_rpc_"}) || F <- ?RPC_FILES],
+    Files = [F || {F, _} <- ?RPC_FILES],
+    {ok, Result, _} = bpc_front:compile(Files, #{include_paths => [Inc]}),
+    Outs = [bpc_gen_erl:generate(F, Result, #{module_name_prefix => P}) || {F, P} <- ?RPC_FILES],
     emit(Mode, OutDir, Outs).
 
 -define(SERVER_FILES, [{<<"grpc/health/v1/health.proto">>, "grpc_health_v1_"},

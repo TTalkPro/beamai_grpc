@@ -60,6 +60,9 @@ gun stream ref、拆帧缓冲、已解出未取走的消息、响应头、结果
                       on_recv := [fun((term()) -> term())], ctx := map()}.
 
 -define(KEY(Id), {bgc_call, Id}).
+%% binary logging 的调用状态（bg_binlog:call()）与 Trailers-Only 时记的对端地址，放在调用方进程字典里
+-define(BL_KEY(Id), {bgc_binlog, Id}).
+-define(BL_PEER(Id), {bgc_binlog_peer, Id}).
 -define(DONE_KEY, bgc_call_done).
 -define(KEEP_DONE, 32).
 %% gun 收的最大 DATA 帧（max_frame_size_received 的缺省值）
@@ -164,6 +167,7 @@ send(S, Msg0, Opts) ->
                 {ok, Bin} ->
                     case bg_frame:encode(Bin, #{compress => Compress, max_send => maps:get(max_send, St)}) of
                         {ok, Frame0} ->
+                            bl(S, fun(B) -> bg_binlog:message(B, client, Bin) end),
                             Frame = iolist_to_binary(Frame0),
                             case live_refs(St) of
                                 [] ->
@@ -263,6 +267,7 @@ close_send(S) ->
                  end
              end || Ref <- live_refs(St)],
             put_st(S, St#{half_closed := true}),
+            bl(S, fun bg_binlog:half_close/1),
             ok;
         _ ->
             ok
@@ -293,6 +298,7 @@ step(S, #{queue := Q0} = St, Until) ->
             case decode(Codec, Bin, Def) of
                 {ok, Msg} ->
                     put_st(S, St1),
+                    bl(S, fun(B) -> bg_binlog:message(B, server, Bin) end),
                     {ok, lists:foldl(fun(F, M) -> F(M) end, Msg, Hooks)};
                 {error, E} ->
                     abort(S, St1, E),
@@ -364,6 +370,8 @@ cancel(S) ->
     owner(S),
     case get_st(S) of
         #{result := undefined} = St ->
+            %% 调用方主动取消只记 CANCEL，不再记 trailer
+            _ = bg_binlog:cancel(erase(?BL_KEY(maps:get(id, S)))),
             abort(S, St, #{status => cancelled, message => <<"cancelled by client">>});
         _ ->
             ok
@@ -480,7 +488,9 @@ start(#{method := Def, channel := Channel, ctx := #{deadline := Deadline}} = S, 
             last_error => undefined, hedge_timer => undefined, hedge_frozen => false,
             %% 尝试级：按流的引用存
             atts => #{}, bad_conn => undefined},
-    case start_attempt(S, St0, initial) of
+    Started = start_attempt(S, St0, initial),
+    bl_start(S, Started, Cfg),
+    case Started of
         {ok, St} ->
             put_st(S, St),
             {ok, S};
@@ -618,7 +628,9 @@ on_response(S, St, Ref, fin, Status, Hs) ->
     case att(St, Ref) of
         undefined ->
             St;
-        _ ->
+        A ->
+            _ = get(?BL_KEY(maps:get(id, S))) =/= undefined
+                andalso put(?BL_PEER(maps:get(id, S)), peer(maps:get(conn, A))),
             case Status of
                 200 -> attempt_result(S, St, Ref, bg_error:from_trailers(Hs, 200), Hs, done);
                 _ -> attempt_result(S, St, Ref, bg_headers:parse_response(Status, Hs), Hs, done)
@@ -629,9 +641,10 @@ on_response(S, St, Ref, nofin, Status, Hs) ->
     case att(St, Ref) of
         undefined ->
             St;
-        _ ->
+        A ->
             case bg_headers:parse_response(Status, Hs) of
                 {ok, #{encoding := Enc, metadata := Md}} ->
+                    bl(S, fun(B) -> bg_binlog:server_header(B, Md, peer(maps:get(conn, A))) end),
                     St1 = commit(St, Ref, Md),
                     St2 = set_att(St1, Ref, frame,
                                   bg_frame:new(#{max_recv => maps:get(max_recv, St1), encoding => Enc})),
@@ -1004,6 +1017,7 @@ finish(S, #{result := undefined, tref := T, t0 := T0, meta := Meta, activity := 
                  {error, #{status := St1}} -> St1
              end,
     bg_telemetry:stop(bg_telemetry:client_rpc(), T0, Meta#{status => Status}),
+    bl_trailer(S, Result),
     St2 = St#{result => Result, tref => undefined, buffer => [], buffer_size => 0},
     put_st(S, St2),
     remember_done(maps:get(id, S)),
@@ -1039,12 +1053,79 @@ get_done() ->
         L -> L
     end.
 
+%%--------------------------------------------------------------------
+%% binary logging（designs/binlog.md）：在调用层记录，重试 / hedging 的尝试看不到
+
+bl(#{id := Id}, F) ->
+    case get(?BL_KEY(Id)) of
+        undefined -> ok;
+        B -> put(?BL_KEY(Id), F(B)), ok
+    end.
+
+%% CLIENT_HEADER：开流时（连接选好之后，authority 取自连接）
+bl_start(#{id := Id, method := #{path := Path}, ctx := #{metadata := Md, deadline := D}}, Started, Cfg) ->
+    case bg_binlog:new_call(maps:get(binary_log, Cfg, undefined), client, Path) of
+        undefined -> ok;
+        B0 ->
+            Auth = case Started of
+                       {ok, #{atts := Atts}} when map_size(Atts) > 0 ->
+                           authority(maps:get(conn, hd(maps:values(Atts))));
+                       _ -> undefined
+                   end,
+            Remaining = case D of
+                            infinity -> undefined;
+                            _ -> bg_timeout:remaining(D)
+                        end,
+            put(?BL_KEY(Id), bg_binlog:client_header(B0, Md, Path, Auth, Remaining, undefined)),
+            ok
+    end.
+
+bl_trailer(#{id := Id}, Result) ->
+    case erase(?BL_KEY(Id)) of
+        undefined -> ok;
+        B ->
+            Peer = erase(?BL_PEER(Id)),
+            _ = case Result of
+                    {ok, Md} -> bg_binlog:trailer(B, ok, undefined, undefined, Md, Peer);
+                    {error, E} ->
+                        Msg = unicode:characters_to_binary(maps:get(message, E, <<>>)),
+                        bg_binlog:trailer(B, maps:get(status, E), Msg, bg_error:status_details(E),
+                                          maps:get(trailers, E, []), Peer)
+                end,
+            ok
+    end.
+
+%% 只在记录时查（gun:info 是一次同步调用）
+peer(Conn) ->
+    try gun:info(Conn) of
+        #{socket := Sock, transport := tcp} -> ok_peer(inet:peername(Sock));
+        #{socket := Sock, transport := tls} -> ok_peer(ssl:peername(Sock))
+    catch _:_ -> undefined
+    end.
+
+ok_peer({ok, P}) -> P;
+ok_peer(_) -> undefined.
+
+authority(Conn) ->
+    try gun:info(Conn) of
+        #{origin_host := H, origin_port := P} ->
+            Host = case H of
+                       _ when is_tuple(H) -> list_to_binary(inet:ntoa(H));
+                       _ when is_atom(H) -> atom_to_binary(H);
+                       _ -> unicode:characters_to_binary(H)
+                   end,
+            <<Host/binary, ":", (integer_to_binary(P))/binary>>
+    catch _:_ -> undefined
+    end.
+
 forget(#{id := Id} = S) ->
     case get_st(S) of
         #{result := undefined} = St -> abort(S, St, #{status => cancelled, message => <<"call abandoned">>});
         _ -> ok
     end,
     erase(?KEY(Id)),
+    erase(?BL_KEY(Id)),
+    erase(?BL_PEER(Id)),
     put(?DONE_KEY, lists:delete(Id, get_done())),
     ok.
 

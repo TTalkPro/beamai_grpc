@@ -106,6 +106,18 @@ call_config(Opts) ->
                      P -> iolist_to_binary([P, " ", beamai_grpc:user_agent()])
                  end,
             Throttle = throttle(maps:get(throttling, SC), undefined),
+            BinLog = case maps:find(binary_log, Opts) of
+                         error -> {ok, undefined};
+                         {ok, BLOpt} -> bg_binlog:compile(BLOpt)
+                     end,
+            call_config(Opts, SC, UA, Throttle, BinLog);
+        {error, R} ->
+            {error, {bad_service_config, R}}
+    end.
+
+call_config(Opts, _SC, _UA, _Throttle, {error, _}) ->
+    {error, {bad_option, binary_log, maps:get(binary_log, Opts)}};
+call_config(Opts, SC, UA, Throttle, {ok, BinLog}) ->
             {ok, #{compression => maps:get(compression, Opts, identity),
                    max_recv => maps:get(max_recv_message_size, Opts, bg_frame:default_max_recv()),
                    max_send => maps:get(max_send_message_size, Opts, infinity),
@@ -118,10 +130,8 @@ call_config(Opts) ->
                    retry_buffer => maps:get(retry_buffer_size, Opts, 262144),
                    service_config => SC,
                    throttle => Throttle,
-                   activity => counters:new(2, [write_concurrency])}};
-        {error, R} ->
-            {error, {bad_service_config, R}}
-    end.
+                   binary_log => BinLog,
+                   activity => counters:new(2, [write_concurrency])}}.
 
 service_config(#{service_config := SC}) -> bgc_service_config:parse(SC);
 service_config(_) -> {ok, bgc_service_config:empty()}.

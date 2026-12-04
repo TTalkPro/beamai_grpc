@@ -20,6 +20,8 @@
 - 结束：已发过响应头就发 trailers，否则 Trailers-Only；随后 `stop`（请求方向还没结束时
   cowboy 回 RST_STREAM NO_ERROR）。deadline 到期杀掉 handler、回 deadline_exceeded；
   `terminate/3` 时调用还没结束（客户端 RST_STREAM、连接断开）就取消 handler。
+- binary logging（designs/binlog.md）：server 选项 `binary_log` 选中的方法，在开始调用、每条请求 / 响应、
+  半关闭、响应头、结束、取消时写 `GrpcLogEntry`（`bg_binlog`）。init 里就被拒绝的请求不记。
 - 消息大小上限：server 级的 `max_recv_message_size` / `max_send_message_size` 可以给一张表，
   按方法（`:path`）或服务名覆盖（见 `beamai_grpc_server` 的选项表）。
 """.
@@ -158,6 +160,8 @@ start(Sid, Req, Config, Entry, Codec, Parsed, Web) ->
              unary_interceptors => maps:get(unary_interceptors, Config),
              stream_interceptors => maps:get(stream_interceptors, Config)},
     Pid = proc_lib:spawn_link(bgs_handler, run, [Args]),
+    BL = bg_binlog:client_header(bg_binlog:new_call(maps:get(binary_log, Config, undefined), server, Path),
+                                 Md, Path, maps:get(host, Req, undefined), bg_timeout:remaining(Deadline), Peer),
     Timer = case bg_timeout:remaining(Deadline) of
                 infinity -> undefined;
                 Ms -> erlang:send_after(Ms, self(), {{self(), Sid}, {bgs, deadline}})
@@ -168,7 +172,7 @@ start(Sid, Req, Config, Entry, Codec, Parsed, Web) ->
            web => Web, web_dec => #{buf => <<>>},
            cors => cors_headers(Config),
            pending_limit => maps:get(max_pending, Config, ?PENDING_LIMIT),
-           alarms => [], acks_owed => 0, timer => Timer, t0 => T0, meta => Meta},
+           alarms => [], acks_owed => 0, timer => Timer, t0 => T0, meta => Meta, binlog => BL},
     {[{spawn, Pid, Shutdown}, {flow, maps:get(max_recv_window, Config, ?INITIAL_FLOW)}], St}.
 
 %% CORS 头（浏览器用）：server 选项 `grpc_web => #{cors => Origin}` 打开
@@ -230,6 +234,7 @@ data1(IsFin, Raw, Dec, St) ->
     case bg_frame:push(Dec, F0) of
         {ok, Msgs, F1} ->
             [Pid ! {bgs, Ref, {msg, M, C}} || {C, M} <- Msgs],
+            St0 = log_msgs(Msgs, IsFin, St),
             P1 = P0 + lists:sum([byte_size(M) || {_, M} <- Msgs]),
             Size = byte_size(Raw),
             {Flow, W1} = if
@@ -237,7 +242,7 @@ data1(IsFin, Raw, Dec, St) ->
                              P1 > Limit -> {[], W0 + Size};
                              true -> {[{flow, Size}], W0}
                          end,
-            St1 = St#{frame := F1, pending := P1, withheld := W1},
+            St1 = St0#{frame := F1, pending := P1, withheld := W1},
             case IsFin of
                 nofin -> {Flow, St1};
                 fin ->
@@ -248,6 +253,29 @@ data1(IsFin, Raw, Dec, St) ->
             end;
         {error, E} -> fail(E, St)
     end.
+
+%% binary logging：请求消息与半关闭
+log_msgs(_Msgs, _IsFin, #{binlog := undefined} = St) -> St;
+log_msgs(Msgs, IsFin, #{binlog := BL0} = St) ->
+    BL1 = lists:foldl(fun({_, M}, B) -> bg_binlog:message(B, client, M) end, BL0, Msgs),
+    BL = case IsFin of
+             fin -> bg_binlog:half_close(BL1);
+             nofin -> BL1
+         end,
+    St#{binlog := BL}.
+
+%% 响应消息：从帧里取出，压缩过的先解开（只在记录时做）
+log_frame(_Frame, _Enc, #{binlog := undefined} = St) -> St;
+log_frame(Frame, Enc, #{binlog := BL} = St) ->
+    Payload = case iolist_to_binary(Frame) of
+                  <<1, _:32, Data/binary>> ->
+                      case bg_compress:decompress(Enc, Data, infinity) of
+                          {ok, Raw} -> Raw;
+                          {error, _} -> Data
+                      end;
+                  <<_, _:32, Data/binary>> -> Data
+              end,
+    St#{binlog := bg_binlog:message(BL, server, Payload)}.
 
 %% grpc-web text 模式：进来的字节是 base64，先解开；请求结束时补齐最后的零头
 web_decode(Data, IsFin, #{web := #{mode := text}} = St) ->
@@ -287,7 +315,7 @@ info(_Sid, {bgs, {headers, Md, Enc}}, St) ->
     headers(Md, Enc, St);
 info(_Sid, {bgs, {send, Frame, Enc}}, St0) ->
     {H, St} = headers([], Enc, St0),
-    {D, St1} = data_cmd(Frame, St),
+    {D, St1} = data_cmd(Frame, log_frame(Frame, Enc, St)),
     {H ++ D, ack(St1)};
 info(_Sid, {bgs, {trailers, Md}}, St) ->
     {[], St#{trailers_md := Md}};
@@ -295,7 +323,7 @@ info(_Sid, {bgs, {finish, E}}, St) ->
     finish(E, St);
 info(_Sid, {bgs, {unary, Md, Enc, Frame, E}}, St0) ->
     {H, St1} = headers(Md, Enc, St0),
-    {D, St2} = data_cmd(Frame, St1),
+    {D, St2} = data_cmd(Frame, log_frame(Frame, Enc, St1)),
     {Fin, St} = finish(E, St2),
     {H ++ D ++ Fin, St};
 info(_Sid, {bgs, deadline}, #{handler := Pid} = St) ->
@@ -321,7 +349,10 @@ headers(Md, Enc, St0) ->
          end,
     {_, Fixed} = maps:get(resp_fixed, St),
     H = Fixed ++ bg_metadata:to_headers(Md),
-    {[{headers, 200, to_map(H)}], St#{headers_sent := true}}.
+    {[{headers, 200, to_map(H)}], log_header(Md, St#{headers_sent := true})}.
+
+log_header(_Md, #{binlog := undefined} = St) -> St;
+log_header(Md, #{binlog := BL} = St) -> St#{binlog := bg_binlog:server_header(BL, Md, undefined)}.
 
 fixed_headers(#{sub := Sub} = St, Enc) ->
     case maps:get(web, St, undefined) of
@@ -356,8 +387,17 @@ finish(E0, #{headers_sent := Sent, sub := Sub, trailers_md := TMd, timer := Time
     E = E0#{trailers => TMd ++ maps:get(trailers, E0, [])},
     _ = Timer =/= undefined andalso erlang:cancel_timer(Timer),
     bg_telemetry:stop(bg_telemetry:server_rpc(), T0, Meta#{status => maps:get(status, E)}),
-    {Cmds, St1} = finish_cmds(E, Sent, Sub, St),
+    {Cmds, St1} = finish_cmds(E, Sent, Sub, log_trailer(E, St)),
     {Cmds ++ [stop], St1#{finished := true, timer := undefined}}.
+
+log_trailer(E, St) ->
+    case maps:get(binlog, St, undefined) of
+        undefined -> St;
+        BL ->
+            Msg = unicode:characters_to_binary(maps:get(message, E, <<>>)),
+            St#{binlog := bg_binlog:trailer(BL, maps:get(status, E), Msg, bg_error:status_details(E),
+                                            maps:get(trailers, E, []), undefined)}
+    end.
 
 finish_cmds(E, true, _Sub, St) ->
     case maps:get(web, St, undefined) of
@@ -374,8 +414,9 @@ finish_cmds(E, false, Sub, St) ->
 
 -spec terminate(cowboy_stream:streamid(), cowboy_stream:reason(), map()) -> ok.
 terminate(_Sid, _Reason, #{finished := true}) -> ok;
-terminate(_Sid, _Reason, #{handler := Pid, ref := Ref, timer := Timer, t0 := T0, meta := Meta}) ->
+terminate(_Sid, _Reason, #{handler := Pid, ref := Ref, timer := Timer, t0 := T0, meta := Meta} = St) ->
     _ = Timer =/= undefined andalso erlang:cancel_timer(Timer),
+    _ = bg_binlog:cancel(maps:get(binlog, St, undefined)),
     Pid ! {bgs, Ref, cancel},
     exit(Pid, {shutdown, cancelled}),
     bg_telemetry:stop(bg_telemetry:server_rpc(), T0, Meta#{status => cancelled}),
