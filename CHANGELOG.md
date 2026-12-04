@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 修复（审查）：grpc-web text 模式丢尾 / 消息延后一帧、拒绝响应缺 CORS 头、不合法 base64 崩溃；
+  `max_connection_age_grace => infinity` 实际约 31 s、连接年龄进程在监听重启后失效；hedging 流式调用挂住、
+  退避中 deadline 到期崩溃（retryPolicy 也受影响）、`nonFatalStatusCodes: []` 被拒、不理 pushback；
+  records 模式枚举字段崩溃、map 字段缺省值、丢未知字段与扩展；maps 模式生成代码的 spec 被放宽（bootstrap 检查失败）。
+- 服务端选项写错（`max_connection_age` 等）时 `start/2` 返回 `{error, {bad_option, K, V}}`，`child_spec/2` 抛同样的错误。
 - 客户端 hedging（gRFC A6）：service config 支持 `hedgingPolicy`（`maxAttempts` 含第一次、2～5；
   `hedgingDelay` 缺省 0；`nonFatalStatusCodes` 缺省空表；与 `retryPolicy` 互斥）。第一次请求立即发出，
   之后每隔 `hedgingDelay` 并行发一条新尝试；任一尝试收到响应头即提交（取消其余 hedge、清空重放缓冲）；
@@ -13,9 +18,13 @@
 - 生成器消息表示选项 `msg_format`（`maps` 缺省 / `records` / `native_records`）：`records` 在
   encode / decode / merge / verify / JSON 公共 API 边界转换 record，内部仍用 map；`native_records`
   在 `.erl` 里生成 Erlang 实验语法的 native record 并导出，`.hrl` 用 `-import_record` 引用。命令行
-  `--msg_format`、protoc 插件 `msg_format` 和 rebar3 插件 `msg_format` 都已接入。
+  `--msg_format`、protoc 插件 `msg_format` 和 rebar3 插件 `msg_format` 都已接入。`native_records` 是实验功能
+  （OTP 28 编译不了，未在实现 EEP 79 的 OTP 上验证）。
 - protoc 插件 `protoc-gen-beamai`：读取 `CodeGeneratorRequest`，按与直接编译一致的规则生成消息代码和
-  gRPC 桩；支持模块名、oneof、JSON、未知字段与 `grpc=server|client|both` 参数（`scripts/check-plugin.sh`）。
+  gRPC 桩；支持模块名、oneof、JSON、未知字段与 `grpc=server|client|both`（或 `grpc=server,client`）参数；
+  响应声明 proto3 `optional` 与 editions（`EDITION_PROTO2` ～ `EDITION_2026`）。插件模式要显式进入：以
+  `protoc-gen-beamai` 的名字运行（`rebar3 escriptize` 建软链）或设 `BEAMAI_PROTOC_PLUGIN=1`
+  （`scripts/check-plugin.sh`）。
 - 服务端选项 `reflection` 可以给 `#{deps => all | none}`：`none` 时 reflection 只回请求的文件、不带传递依赖
   （缺省 `all`，与 grpc-go 一致）。
 - 服务端连接年龄上限：`max_connection_age`（毫秒）与 `max_connection_age_grace`（`MAX_CONNECTION_AGE` / `MAX_CONNECTION_AGE_GRACE`）。每个 server 一个进程定期扫描连接，到期（±10% 抖动）用 `sys:terminate/3` 让 cowboy 走优雅 GOAWAY，宽限期到了还没结束就杀掉；已开着的流照常跑完（`bgs_conn_age`）。

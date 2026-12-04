@@ -39,7 +39,8 @@ groups() ->
                      compression_request, compression_response, compression_unknown,
                      interceptors, stream_interceptor_hooks, auth, telemetry]},
      {lifecycle, [], [graceful_stop, stop_twice, idle_timeout, tls_alpn, child_spec,
-                      max_connection_age, max_connection_age_grace, max_connection_age_stream]}].
+                      max_connection_age, max_connection_age_grace, max_connection_age_stream,
+                      bad_options, max_connection_age_goaway_timeout]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([cowboy, gun, telemetry]),
@@ -638,6 +639,28 @@ max_connection_age_stream(Config) ->
     R = collect(C, S),
     ?assertEqual(ok, grpc_status(R)),
     gun:close(C).
+
+%% 选项写错在启动时就报，不等到运行时
+bad_options(_Config) ->
+    Base = #{port => 0, services => #{<<"bgstest.Echo">> => #{module => bgs_test_impl, pb => bgstest_pb}}},
+    [?assertMatch({error, {bad_option, K, _}}, beamai_grpc_server:start(bad_opts, Base#{K => V}))
+     || {K, V} <- [{max_connection_age, 0}, {max_connection_age, -5}, {max_connection_age_grace, soon},
+                   {reflection, #{deps => some}}, {grpc_web, #{cors => "x"}}, {max_pending, 0}]],
+    ?assertError({bad_option, max_connection_age, 0}, beamai_grpc_server:child_spec(bad_opts, Base#{max_connection_age => 0})).
+
+%% 连接年龄的宽限期 = cowboy 的 goaway_complete_timeout（以前固定是 shutdown_timeout，infinity 实际只有约 31 s）
+max_connection_age_goaway_timeout(_Config) ->
+    Base = #{port => 0, services => #{<<"bgstest.Echo">> => #{module => bgs_test_impl, pb => bgstest_pb}}, max_connection_age => 60000},
+    T = fun(Opts) ->
+                {ok, _} = beamai_grpc_server:start(age_t, maps:merge(Base, Opts)),
+                #{goaway_complete_timeout := V} = ranch:get_protocol_options({beamai_grpc_server, age_t}),
+                ok = beamai_grpc_server:stop(age_t),
+                V
+        end,
+    ?assertEqual(infinity, T(#{})),
+    ?assertEqual(120000, T(#{max_connection_age_grace => 120000})),
+    ?assertEqual(30000, T(#{max_connection_age_grace => 10})),
+    ?assertEqual(30000, T(#{max_connection_age => infinity})).
 
 %%--------------------------------------------------------------------
 %% HTTP/2 裸连接（只看线上的帧）

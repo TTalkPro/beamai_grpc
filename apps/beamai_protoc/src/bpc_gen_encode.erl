@@ -10,7 +10,7 @@
 - required 字段缺失时报 `missing_required`。
 """.
 
--export([functions/1, tag/2, wire_type/1, enum_fun/2, msg_call/4, zero/2]).
+-export([functions/1, tag/2, wire_type/1, enum_fun/2, msg_call/4, zero/2, value_type/1]).
 
 -import(bpc_gen_erl, [q/1, s/1, fmt/2, join/2]).
 
@@ -26,8 +26,8 @@ functions(#{messages := Msgs, ext_msgs := XMsgs, enum_refs := Refs} = M) ->
 api(Real, M) ->
     Specs = case Real of
                 [] -> [];
-                _ -> ["-spec encode_msg(term(), atom()) -> iodata().\n",
-                      "-spec encode_msg(term(), atom(), list() | map()) -> iodata().\n"]
+                _ -> ["-spec encode_msg(", value_type(M), ", atom()) -> iodata().\n",
+                      "-spec encode_msg(", value_type(M), ", atom(), list() | map()) -> iodata().\n"]
             end,
     [Specs,
      "encode_msg(Msg, Name) -> encode_msg(Msg, Name, []).\n",
@@ -218,3 +218,11 @@ wire_type(#{kind := scalar, type := T}) ->
 tag(N, W) ->
     Bytes = binary_to_list(bpb_wire:encode_varint((N bsl 3) bor W)),
     ["<<", join(",", [integer_to_list(B) || B <- Bytes]), ">>"].
+
+-doc "对外 API 的值类型：maps 格式写 `map()`；records 格式的值是 record，写 `term()`。".
+-spec value_type(bpc_gen_erl:model()) -> string().
+value_type(M) ->
+    case maps:get(msg_format, M, maps) of
+        maps -> "map()";
+        _ -> "term()"
+    end.

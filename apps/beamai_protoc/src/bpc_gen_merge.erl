@@ -19,7 +19,8 @@ functions(#{messages := Msgs} = M) ->
     Real = [Msg || #{map_entry := false} = Msg <- Msgs],
     [case Real of
          [] -> [];
-         _ -> "-spec merge_msgs(term(), term(), atom()) -> term().\n"
+         _ -> VT = bpc_gen_encode:value_type(M),
+              ["-spec merge_msgs(", VT, ", ", VT, ", atom()) -> ", VT, ".\n"]
      end,
      merge_boundary(M), ".\n",
      "-doc false.\n-spec '$merge'(map(), map(), atom()) -> map().\n",

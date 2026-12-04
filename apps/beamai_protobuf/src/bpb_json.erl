@@ -187,11 +187,16 @@ enum_int(Mod, E, V) -> Mod:enum_value(E, V).
 from_json(Mod, Term, Name, Opts) ->
     Msg = msg_from(Mod, Term, Name, opts(Opts)),
     %% 经二进制往返一次，得到与 decode_msg 相同的规范形状
-    try Mod:decode_msg(iolist_to_binary(Mod:encode_msg(Msg, Name)), Name)
+    try as_map(Mod, Mod:decode_msg(iolist_to_binary(Mod:encode_msg(Msg, Name)), Name), Name)
     catch
         error:{protobuf_encode, Why, Ctx} -> fail(Why, Ctx);
         error:{protobuf_decode, Why, Ctx} -> fail(Why, Ctx)
     end.
+
+%% msg_format 为 records / native_records 的模块，decode_msg 返回 record；
+%% 这里统一用 map（这些模块导出 '$to_map'/2，调用前模块已因 decode_msg 加载）
+as_map(_Mod, Msg, _Name) when is_map(Msg) -> Msg;
+as_map(Mod, Msg, Name) -> Mod:'$to_map'(Msg, Name).
 
 msg_from(Mod, T, Name, O) ->
     case wkt(Name) of
@@ -426,7 +431,7 @@ wkt_to('google.protobuf.Any', _Mod, Msg, O) ->
     case Msg of
         #{type_url := Url} when Url =/= <<>> ->
             {TMod, TName} = any_type(Url),
-            Inner = TMod:decode_msg(maps:get(value, Msg, <<>>), TName),
+            Inner = as_map(TMod, TMod:decode_msg(maps:get(value, Msg, <<>>), TName), TName),
             case special(TName) of
                 true -> #{<<"@type">> => Url, <<"value">> => wkt_to(TName, TMod, Inner, O)};
                 false -> (plain_to(TMod, Inner, TName, O))#{<<"@type">> => Url}

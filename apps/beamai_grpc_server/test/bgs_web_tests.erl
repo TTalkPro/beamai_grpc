@@ -41,31 +41,44 @@ trailer_frame_test() ->
 
 encode_decode_test() ->
     Data = <<0, 3, 0, 0, 0, 1, 2, 3>>,
-    {Chunk, St} = bgs_web:encode(Data, #{buf => <<>>}),
-    %% 增量编码只在 3 字节边界输出；最后一帧再用 encode_finish/1 补 padding
-    ?assertEqual(base64:encode(<<0, 3, 0, 0, 0, 1>>), Chunk),
-    ?assertEqual(base64:encode(<<2, 3>>), bgs_web:encode_finish(St)),
-    ?assertEqual({<<0, 3, 0, 0, 0, 1>>, #{buf => <<>>}},
-                 bgs_web:decode(Chunk, #{buf => <<>>})).
+    %% 每帧单独编码、自带 padding，收到就能解（不会有字节留到下一帧）
+    Chunk = bgs_web:encode_text(Data),
+    ?assertEqual(base64:encode(Data), Chunk),
+    ?assertEqual({ok, Data, #{buf => <<>>}}, bgs_web:decode(Chunk, #{buf => <<>>})).
 
-%% 尾巴不足 3 字节时留在状态里，下一段补上
-encode_carry_test() ->
-    {C1, St1} = bgs_web:encode(<<1, 2>>, #{buf => <<>>}),
-    ?assertEqual(<<>>, C1),
-    ?assertEqual(<<1, 2>>, maps:get(buf, St1)),
-    {C2, St2} = bgs_web:encode(<<3, 4>>, St1),
-    ?assertEqual(base64:encode(<<1, 2, 3>>), C2),
-    ?assertEqual(base64:encode(<<4>>), bgs_web:encode_finish(St2)),
-    ?assertEqual(<<4>>, maps:get(buf, St2)).
+%% 几帧各自编码后拼在一起（中间夹着 padding）也能连续解开
+encode_frames_concat_test() ->
+    Body = <<(bgs_web:encode_text(<<1>>))/binary, (bgs_web:encode_text(<<2, 3>>))/binary,
+             (bgs_web:encode_text(<<4, 5, 6, 7>>))/binary>>,
+    {ok, D, St} = bgs_web:decode(Body, #{buf => <<>>}),
+    ?assertEqual({ok, <<>>}, bgs_web:decode_finish(St)),
+    ?assertEqual(<<1, 2, 3, 4, 5, 6, 7>>, D).
+
+%% 不合法的 base64 返回错误，不抛异常
+decode_invalid_test() ->
+    ?assertEqual({error, bad_base64}, bgs_web:decode(<<"!!!!">>, #{buf => <<>>})),
+    {ok, <<>>, St} = bgs_web:decode(<<"Q">>, #{buf => <<>>}),
+    ?assertEqual({error, bad_base64}, bgs_web:decode_finish(St)),
+    {ok, <<>>, St2} = bgs_web:decode(<<"QQ">>, #{buf => <<>>}),
+    ?assertEqual({ok, <<"A">>}, bgs_web:decode_finish(St2)).
+
+%% 浏览器的传输层头不进 metadata
+request_headers_test() ->
+    Hs = [{<<"content-type">>, <<"application/grpc-web-text">>}, {<<"origin">>, <<"http://x">>},
+          {<<"sec-fetch-mode">>, <<"cors">>}, {<<"accept">>, <<"*/*">>}, {<<"x-grpc-web">>, <<"1">>},
+          {<<"x-user-agent">>, <<"grpc-web-javascript/0.1">>}, {<<"custom-header-1">>, <<"v">>}],
+    ?assertEqual([{<<"content-type">>, bg_headers:content_type(<<"proto">>)},
+                  {<<"x-user-agent">>, <<"grpc-web-javascript/0.1">>}, {<<"custom-header-1">>, <<"v">>}],
+                 bgs_web:request_headers(Hs, <<"proto">>)).
 
 %% 解码：分组落在两段之间
 decode_split_test() ->
     Bin = <<0, 3, 0, 0, 0, 1, 2, 3>>,
     B64 = base64:encode(Bin),
     <<A:4/binary, B/binary>> = B64,
-    {D1, St1} = bgs_web:decode(A, #{buf => <<>>}),
+    {ok, D1, St1} = bgs_web:decode(A, #{buf => <<>>}),
     ?assertEqual(<<0, 3, 0>>, D1),
-    {D2, St2} = bgs_web:decode(B, St1),
+    {ok, D2, St2} = bgs_web:decode(B, St1),
     ?assertEqual(<<0, 0, 1, 2, 3>>, D2),
     ?assertEqual(<<>>, maps:get(buf, St2)).
 
@@ -74,12 +87,12 @@ decode_whitespace_test() ->
     Bin = <<"hello, grpc-web">>,
     B64 = base64:encode(Bin),
     <<A:8/binary, B/binary>> = B64,
-    {D, _} = bgs_web:decode(<<A/binary, "\r\n", B/binary>>, #{buf => <<>>}),
+    {ok, D, _} = bgs_web:decode(<<A/binary, "\r\n", B/binary>>, #{buf => <<>>}),
     ?assertEqual(Bin, D).
 
 %% 客户端分段带填充也能解开（每个分段各自是一个 base64 实体）
 decode_padded_chunks_test() ->
-    {D1, St1} = bgs_web:decode(base64:encode(<<"ab">>), #{buf => <<>>}),
+    {ok, D1, St1} = bgs_web:decode(base64:encode(<<"ab">>), #{buf => <<>>}),
     ?assertEqual(<<"ab">>, D1),
-    {D2, _} = bgs_web:decode(base64:encode(<<"cd">>), St1),
+    {ok, D2, _} = bgs_web:decode(base64:encode(<<"cd">>), St1),
     ?assertEqual(<<"cd">>, D2).

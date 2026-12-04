@@ -32,9 +32,12 @@ all() ->
 groups() ->
     [{fake, [], [goaway_transparent_retry, refused_stream_transparent_retry]},
      {retry, [], [retry_until_success, retry_not_retryable, retry_max_attempts, pushback_stop, pushback_delay,
-                  retry_committed, retry_throttling, retry_buffer_exceeded, retry_client_stream_replay]},
+                  retry_committed, retry_throttling, retry_buffer_exceeded, retry_client_stream_replay,
+                  retry_deadline_during_backoff]},
      {hedge, [], [hedge_non_fatal_then_success, hedge_wins, hedge_max_attempts, hedge_fatal,
-                  hedge_delay_zero, hedge_committed, hedge_throttling, hedge_client_stream_replay]},
+                  hedge_delay_zero, hedge_committed, hedge_throttling, hedge_client_stream_replay,
+                  hedge_stream_recv_timeout, hedge_stream_headers, hedge_pushback_stop, hedge_pushback_delay,
+                  hedge_send_between_attempts, hedge_buffer_exceeded]},
      {keepalive, [], [keepalive_timeout, keepalive_only_with_calls, keepalive_permit_without_calls,
                       too_many_pings, too_many_pings_idle, calm_without_debug_data, goaway_idle_connection]},
      {connectivity, [], [backoff_intervals, killed_connection_reconnects, idle_timeout, round_robin,
@@ -235,6 +238,15 @@ retry_client_stream_replay(_Config) ->
     [{1, _, B1}, {2, <<"1">>, B2}] = requests(),
     ?assertEqual(B1, B2),
     ?assert(byte_size(B1) > 0).
+
+%% 退避等待中 deadline 到：返回 deadline_exceeded（曾因结果没包 {error, _} 而 case_clause 崩溃）
+retry_deadline_during_backoff(_Config) ->
+    Port = fake(fun(_) -> [{trailers_only, unavailable, []}] end),
+    Ch = channel(retry_deadline_during_backoff, {"localhost", Port},
+                 #{service_config => retry_config(#{policy => #{<<"initialBackoff">> => <<"20s">>,
+                                                                <<"maxBackoff">> => <<"20s">>}})}),
+    ?assertMatch({error, #{status := deadline_exceeded}}, ?C:unary(Ch, #{}, #{timeout => 300})),
+    ?assertEqual(1, length(requests())).
 
 %%--------------------------------------------------------------------
 %% hedging（A6）
@@ -597,3 +609,75 @@ bad_service_config(_Config) ->
 bad_target(_Config) ->
     ?assertMatch({error, {bad_target, _}}, beamai_grpc_client:start_channel(bad_target, "ipv4:nope:1", #{})),
     ?assertMatch({error, {bad_target, _}}, beamai_grpc_client:start_channel(bad_target, 42, #{})).
+
+%% streaming：非致命失败在一次超时的 recv 里处理掉，状态也要留住；之后全部失败时返回最后的错误
+hedge_stream_recv_timeout(_Config) ->
+    Port = fake(fun(_) -> [{trailers_only, unavailable, []}] end),
+    Ch = channel(hedge_stream_recv_timeout, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"0.2s">>}})}),
+    {ok, S} = ?C:server_stream(Ch, #{n => 1}, #{timeout => 5000}),
+    ?assertEqual({error, timeout}, bgc:recv(S, 100)),
+    ?assertMatch({error, #{status := unavailable}}, bgc:recv(S, 3000)),
+    ?assertEqual(3, length(requests())).
+
+%% headers/2 同样（headers_loop 只读进程字典）
+hedge_stream_headers(_Config) ->
+    Port = fake(fun(_) -> [{trailers_only, unavailable, []}] end),
+    Ch = channel(hedge_stream_headers, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"0.2s">>}})}),
+    {ok, S} = ?C:server_stream(Ch, #{n => 1}, #{timeout => 5000}),
+    ?assertMatch({error, #{status := unavailable}}, bgc:headers(S, 3000)),
+    ?assertEqual(3, length(requests())).
+
+%% pushback 负数：不再发新的 hedge
+hedge_pushback_stop(_Config) ->
+    Port = fake(fun(#{n := 1}) -> [{trailers_only, unavailable, [{<<"grpc-retry-pushback-ms">>, <<"-1">>}]}];
+                   (_) -> [{ok, msg(#{})}]
+                end),
+    Ch = channel(hedge_pushback_stop, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"0.2s">>}})}),
+    ?assertMatch({error, #{status := unavailable}}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    ?assertEqual(1, length(requests())).
+
+%% 合法 pushback：下一条 hedge 在 pushback 之后发（不等 hedgingDelay）
+hedge_pushback_delay(_Config) ->
+    Port = fake(fun(#{n := 1}) -> [{trailers_only, unavailable, [{<<"grpc-retry-pushback-ms">>, <<"100">>}]}];
+                   (_) -> [{ok, msg(#{text => <<"hedge">>})}]
+                end),
+    Ch = channel(hedge_pushback_delay, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"10s">>}})}),
+    T0 = erlang:monotonic_time(millisecond),
+    ?assertMatch({ok, #{text := <<"hedge">>}, _}, ?C:unary(Ch, #{}, #{timeout => 5000})),
+    T = erlang:monotonic_time(millisecond) - T0,
+    ?assert(T >= 100 andalso T < 2000),
+    ?assertMatch([{1, undefined, _}, {2, <<"1">>, _}], requests()).
+
+%% 前一条非致命失败、下一条 hedge 还没发时 send：写进缓存，由新的 hedge 重放
+hedge_send_between_attempts(_Config) ->
+    Port = fake(fun(#{n := 1}) -> [{trailers_only, unavailable, []}];
+                   (_) -> [{ok, msg(#{text => <<"done">>})}]
+                end, #{early => true}),
+    Ch = channel(hedge_send_between_attempts, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"0.2s">>}})}),
+    {ok, S} = ?C:client_stream(Ch, #{timeout => 5000}),
+    ?assertEqual({error, timeout}, bgc:recv(S, 100)),
+    ok = bgc:send(S, #{text => <<"a">>}),
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{text := <<"done">>}], _}, bgc:recv_all(S, 5000)),
+    ?assertMatch([{1, undefined, _}, {2, <<"1">>, _}], requests()).
+
+%% 缓存超限即提交：只留最早的尝试，其余 hedge 取消（取消的流收不到 END_STREAM）
+hedge_buffer_exceeded(_Config) ->
+    Port = fake(fun(#{n := 1, stream := 1}) -> [{ok, msg(#{text => <<"first">>})}];
+                   (_) -> [{ok, msg(#{text => <<"other">>})}]
+                end),
+    Ch = channel(hedge_buffer_exceeded, {"localhost", Port},
+                 #{service_config => hedge_config(#{policy => #{<<"hedgingDelay">> => <<"0s">>}}),
+                   retry_buffer_size => 10}),
+    {ok, S} = ?C:client_stream(Ch, #{timeout => 5000}),
+    %% hedgingDelay 0：等一下让另外两条 hedge 发出去
+    ?assertEqual({error, timeout}, bgc:recv(S, 100)),
+    ok = bgc:send(S, #{text => <<"longer than ten bytes">>}),
+    ok = bgc:close_send(S),
+    ?assertMatch({ok, [#{text := <<"first">>}], _}, bgc:recv_all(S, 5000)),
+    ?assertMatch([{1, undefined, _}], requests()).

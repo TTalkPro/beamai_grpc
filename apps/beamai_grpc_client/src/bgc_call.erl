@@ -30,8 +30,16 @@ gun stream ref、拆帧缓冲、已解出未取走的消息、响应头、结果
   - 收到响应头即"提交"：调用以那条流为准，其余还没回来的 hedge 全部取消（RST_STREAM）；
   - Trailers-Only 的失败：状态在 `nonFatalStatusCodes` 里就只是这次尝试失败，调用继续等其它
     hedge；否则（致命状态）取消其余 hedge，错误直接返回；
+  - 非致命失败的 trailers 带 `grpc-retry-pushback-ms`：合法值把下一条 hedge 改在这么多毫秒后发，
+    负数或不合法则不再发新的 hedge（还在飞的照旧）；
   - retryThrottling 同样管着 hedge：令牌不够（<= 一半）就不再发新的 hedge；
+  - 缓存超过 `retry_buffer_size` 即提交：留最早发出的那条尝试，其余取消；
+  - 一时没有在飞的尝试（前面的都非致命失败了、下一条还没到点）时 `send` 只写进缓存，新的 hedge 重放；
+  - 发 hedge 时不等连接：channel 不是 ready 就把这次 hedge 算作失败（计入 maxAttempts），到点再试下一条；
+  - 透明重试换掉某一条 hedge 时选不到连接只结束这一条，不影响其它 hedge；
   - 所有尝试都失败且不会再有新的 hedge 时，返回最后一次的错误。
+  - 限制：hedge 定时器发给调用方进程，只有调用方在 `recv` / `recv_all` / `headers` 里等待时才会发出新的
+    hedge（unary 在收结果时等待，不受影响；client streaming 一直 `send` 不 `recv` 时，hedge 要到开始收时才发）。
 - **GOAWAY**：gun 只在流上报（见 `bgc_subchannel`），这里看到就转告 subchannel。
 - **结束**：收到 trailers（或 Trailers-Only）、RST_STREAM、连接断开、deadline、本地取消或本地出错
   （且不再重试）时调用结束，结果粘住：之后的 `recv` 先交出已解出的消息，再返回同一个结果。本地
@@ -159,12 +167,18 @@ send(S, Msg0, Opts) ->
                             Frame = iolist_to_binary(Frame0),
                             case live_refs(St) of
                                 [] ->
-                                    {error, closed};
+                                    send_buffered(S, St, Frame);
                                 Refs ->
                                     %% hedge 时同时发给所有还在飞的尝试
                                     St1 = write_all(St, Refs, Frame),
                                     St2 = sync_all(St1, Refs, byte_size(Frame)),
-                                    put_st(S, buffer(Frame, St2)),
+                                    St3 = case buffer(Frame, St2) of
+                                              #{committed := true} = B when not map_get(committed, St2) ->
+                                                  commit_oldest(B);
+                                              B ->
+                                                  B
+                                          end,
+                                    put_st(S, St3),
                                     ok
                             end;
                         {error, E} ->
@@ -183,6 +197,31 @@ buffer(F, #{buffer := B, buffer_size := N, retry_buffer := Max} = St) ->
     case N + byte_size(F) of
         T when T > Max -> St#{committed := true, buffer := [], buffer_size := 0};
         T -> St#{buffer := [F | B], buffer_size := T}
+    end.
+
+%% 这一刻没有在飞的尝试（hedging：前面的都非致命失败了，下一条 hedge 还没到点）：只写进缓存，
+%% 新的 hedge 会重放；缓存超限则再也没法重放，调用以最后的错误结束
+send_buffered(S, St, Frame) ->
+    case buffer(Frame, St) of
+        #{committed := false} = St1 ->
+            put_st(S, St1),
+            ok;
+        St1 ->
+            E = case maps:get(last_error, St1) of
+                    undefined -> #{status => unavailable, message => <<"retry buffer exceeded">>};
+                    LE -> LE
+                end,
+            _ = finish(S, St1, {error, E}),
+            {error, E}
+    end.
+
+%% 缓存超限而提交：hedging 时只留最早发出的那条尝试
+commit_oldest(St) ->
+    case maps:to_list(maps:get(atts, St)) of
+        [] -> St;
+        L ->
+            [{Ref, _} | _] = lists:sort(fun({_, A}, {_, B}) -> maps:get(seq, A) =< maps:get(seq, B) end, L),
+            cancel_hedge_timer(cancel_others(St, Ref))
     end.
 
 %% 发给所有还在飞的尝试
@@ -438,7 +477,7 @@ start(#{method := Def, channel := Channel, ctx := #{deadline := Deadline}} = S, 
             backoff => case Policy of undefined -> undefined; #{initial_backoff := I} -> I end,
             committed => false, buffer => [], buffer_size => 0, half_closed => false,
             headers => undefined, headers_delivered => false, queue => queue:new(), result => undefined,
-            last_error => undefined, hedge_timer => undefined,
+            last_error => undefined, hedge_timer => undefined, hedge_frozen => false,
             %% 尝试级：按流的引用存
             atts => #{}, bad_conn => undefined},
     case start_attempt(S, St0, initial) of
@@ -456,7 +495,7 @@ start_attempt(#{channel := Channel, method := #{path := Path},
                 ctx := #{deadline := D, wait_for_ready := WFR}} = S,
               #{hs := Hs0, attempts := N, recv_window := Win, buffer := Buf, half_closed := HC,
                 bad_conn := Bad} = St, Kind) ->
-    case bgc_channel:pick(Channel, D, WFR, Bad) of
+    case pick(Channel, D, WFR, Bad, Kind) of
         {ok, {Conn, Sub, Cnt}} ->
             MRef = monitor(process, Conn),
             Hs = case N of
@@ -467,17 +506,31 @@ start_attempt(#{channel := Channel, method := #{path := Path},
             counters:add(Cnt, 1, 1),
             [ok = gun:data(Conn, R, nofin, F) || F <- lists:reverse(Buf)],
             _ = HC andalso gun:data(Conn, R, fin, <<>>) =:= ok,
-            A = #{conn => Conn, mref => MRef, sub => Sub, sub_counter => Cnt,
+            A = #{conn => Conn, mref => MRef, sub => Sub, sub_counter => Cnt, seq => N,
                  frame => undefined, owed => 0, unsynced => 0},
             St1 = St#{atts := (maps:get(atts, St))#{R => A}, attempts => N + 1},
             St2 = case Kind of
                      hedge -> St1#{hedge_count => maps:get(hedge_count, St1) + 1};
                      _ -> St1
                  end,
-            {ok, schedule_hedge(S, St2)};
+            %% 透明重试换掉一条 hedge 时不动已经排好的 hedge 定时器
+            {ok, case {Kind, maps:get(hedge_timer, St2)} of
+                     {retry, T} when T =/= undefined -> St2;
+                     _ -> schedule_hedge(S, St2)
+                 end};
         {error, _} = E ->
             E
     end.
+
+%% hedge 不等连接：channel 不是 ready 就算这次 hedge 失败（不然调用方进程卡在 pick 里，
+%% 还在飞的尝试的回复没人处理）
+pick(Channel, D, _WFR, Bad, hedge) ->
+    case bgc_channel:state(Channel) of
+        ready -> bgc_channel:pick(Channel, D, false, Bad);
+        _ -> {error, #{status => unavailable, message => <<"no ready connection for a hedged attempt">>}}
+    end;
+pick(Channel, D, WFR, Bad, _Kind) ->
+    bgc_channel:pick(Channel, D, WFR, Bad).
 
 %% 结束一条尝试；cancel 时取消对端的流并清掉残余消息
 end_attempt(undefined, St, _How) -> St;
@@ -532,7 +585,14 @@ find_att(St, MRef) ->
 %%====================================================================
 %% 接收
 
-wait(#{id := Id} = S, #{tref := T, atts := Atts} = St, Until) ->
+%% 处理一条消息；结果状态总是写回进程字典（headers_loop、recv 超时都只读进程字典）
+wait(S, St, Until) ->
+    case wait1(S, St, Until) of
+        timeout -> timeout;
+        St1 -> put_st(S, St1)
+    end.
+
+wait1(#{id := Id} = S, #{tref := T, atts := Atts} = St, Until) ->
     MRefs = maps:from_list([{maps:get(mref, A), true} || A <- maps:values(Atts)]),
     receive
         {gun_inform, _C, _R, _, _} -> St;
@@ -719,7 +779,7 @@ attempt_failed(S, St0, Ref, #{status := Status} = E, Pushback, How) ->
                 undefined ->
                     case maps:get(hedge, St1) of
                         undefined -> finish(S, St1, {error, E});
-                        _ -> hedge_failed(S, St1, Status, E)
+                        _ -> hedge_failed(S, St1, Status, E, Pushback)
                     end;
                 _ ->
                     case retry_delay(Status, Pushback, St1) of
@@ -733,16 +793,45 @@ attempt_failed(S, St0, Ref, #{status := Status} = E, Pushback, How) ->
             St
     end.
 
-%% hedging：这次尝试失败（非致命）就继续等其它 hedge；不会再有 hedge 了才结束
-hedge_failed(S, St, Status, E) ->
+%% hedging：这次尝试失败（非致命）就继续等其它 hedge；不会再有 hedge 了才结束。
+%% pushback（A6）：合法值把下一条 hedge 改在这么多毫秒后发；负数或不合法则不再发新的 hedge
+hedge_failed(S, St, Status, E, Pushback) ->
     case non_fatal(Status, St) of
         true ->
-            case live_count(St) > 0 orelse can_hedge(St) of
-                true -> St;
-                false -> finish(S, St, {error, E})
-            end;
+            St1 = case Pushback of
+                      undefined -> St;
+                      stop -> freeze_hedging(St);
+                      {ok, Ms} -> hedge_after(S, St, Ms)
+                  end,
+            hedge_settle(S, St1, E);
         false ->
             finish(S, St, {error, E})
+    end.
+
+%% 还有在飞的尝试就接着等；没有了但还能发 hedge 就确保定时器在走；否则以 E 结束
+hedge_settle(S, St, E) ->
+    case live_count(St) > 0 of
+        true -> St;
+        false ->
+            case can_hedge(St) of
+                true when map_get(hedge_timer, St) =:= undefined -> schedule_hedge(S, St);
+                true -> St;
+                false -> finish(S, St, {error, E})
+            end
+    end.
+
+%% 不再发新的 hedge
+freeze_hedging(St) ->
+    (cancel_hedge_timer(St))#{hedge_frozen := true}.
+
+%% Ms 毫秒后发下一条 hedge
+hedge_after(#{id := Id}, St, Ms) ->
+    case can_hedge(St) of
+        true ->
+            St1 = cancel_hedge_timer(St),
+            St1#{hedge_timer := erlang:start_timer(Ms, self(), {bgc_hedge, Id})};
+        false ->
+            St
     end.
 
 non_fatal(Status, #{hedge := #{codes := Codes}}) -> lists:member(Status, Codes);
@@ -750,6 +839,7 @@ non_fatal(_Status, _St) -> false.
 
 %% 还能不能再发一条 hedge
 can_hedge(#{committed := true}) -> false;
+can_hedge(#{hedge_frozen := true}) -> false;
 can_hedge(#{hedge := #{max_attempts := Max}, hedge_count := N}) -> N < Max - 1;
 can_hedge(_St) -> false.
 
@@ -766,7 +856,8 @@ schedule_hedge(#{id := Id}, St) ->
         undefined ->
             St1;
         #{max_attempts := Max, delay := Delay} ->
-            case maps:get(hedge_count, St1) < Max - 1 andalso not maps:get(committed, St1) of
+            case maps:get(hedge_count, St1) < Max - 1 andalso not maps:get(committed, St1)
+                andalso not maps:get(hedge_frozen, St1) of
                 true ->
                     T = erlang:start_timer(Delay, self(), {bgc_hedge, Id}),
                     St1#{hedge_timer => T};
@@ -778,30 +869,23 @@ schedule_hedge(#{id := Id}, St) ->
 %% hedge 定时器到点：发下一条
 on_hedge(S, St) ->
     St1 = St#{hedge_timer := undefined},
-    case maps:get(hedge, St1) of
-        undefined ->
+    case maps:get(hedge, St1) =/= undefined andalso maps:get(result, St1) =:= undefined
+        andalso can_hedge(St1) of
+        false ->
             St1;
-        _ ->
-            case maps:get(committed, St1) orelse maps:get(result, St1) =/= undefined of
-                true ->
-                    St1;
+        true ->
+            case throttle_ok(St1) of
                 false ->
-                    case throttle_ok(St1) of
-                        false ->
-                            %% 节流：不再发新的 hedge；没有别的尝试了就结束
-                            case live_count(St1) > 0 of
-                                true -> St1;
-                                false -> finish(S, St1, {error, hedge_throttled(St1)})
-                            end;
-                        true ->
-                            case start_attempt(S, St1, hedge) of
-                                {ok, St2} -> put_st(S, St2);
-                                {error, E} ->
-                                    case live_count(St1) > 0 of
-                                        true -> St1;
-                                        false -> finish(S, St1, {error, E})
-                                    end
-                            end
+                    %% 节流：不再发新的 hedge；没有别的尝试了就结束
+                    hedge_settle(S, freeze_hedging(St1), hedge_throttled(St1));
+                true ->
+                    case start_attempt(S, St1, hedge) of
+                        {ok, St2} ->
+                            St2;
+                        {error, E} ->
+                            %% 选不到连接：这次 hedge 算失败，到点再发下一条
+                            St2 = St1#{hedge_count := maps:get(hedge_count, St1) + 1, last_error := E},
+                            hedge_settle(S, schedule_hedge(S, St2), E)
                     end
             end
     end.
@@ -841,11 +925,17 @@ retry_after(#{id := Id} = S, #{tref := T} = St, Delay) ->
            end,
     case Wait of
         deadline ->
-            finish(S, St#{tref := undefined}, #{status => deadline_exceeded, message => <<"deadline exceeded">>});
+            finish(S, St#{tref := undefined},
+                   {error, #{status => deadline_exceeded, message => <<"deadline exceeded">>}});
         ok ->
             case start_attempt(S, St, retry) of
                 {ok, St1} -> put_st(S, St1);
-                {error, E} -> finish(S, St, {error, E})
+                {error, E} ->
+                    case maps:get(hedge, St) of
+                        %% hedging：只结束被透明重试的这一条，其它 hedge 照旧
+                        #{} -> hedge_settle(S, St#{last_error := E}, E);
+                        undefined -> finish(S, St, {error, E})
+                    end
             end
     end.
 

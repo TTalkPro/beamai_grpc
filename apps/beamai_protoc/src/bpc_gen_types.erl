@@ -88,7 +88,10 @@ hrl(#{module := Mod, file := File, enums := Enums} = M) ->
     Guard = string:uppercase(atom_to_list(Mod)) ++ "_HRL",
     Text = [fmt("%% 由 beamai_protoc 从 ~ts 生成，不要手工修改。\n", [File]),
             fmt("-ifndef(~s).\n-define(~s, true).\n\n", [Guard, Guard]),
-            bpc_gen_records:header(M), "\n",
+            case bpc_gen_records:header(M) of
+                [] -> [];
+                RecHeader -> [RecHeader, "\n"]
+            end,
             types(M), "\n",
             [[fmt("-define(~ts, ~b).\n", [q(list_to_atom(atom_to_list(EN) ++ "." ++ atom_to_list(A))), V])
               || {A, V} <- Vs]

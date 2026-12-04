@@ -52,11 +52,7 @@ bootstrapped() -> ?BOOTSTRAPPED.
 -doc "自举进 beamai_protobuf 的 .proto 对应模块；这些模块固定用 map 消息表示。".
 -spec bootstrapped_modules() -> [atom()].
 bootstrapped_modules() ->
-    [google_protobuf_any_pb, google_protobuf_api_pb, google_protobuf_compiler_plugin_pb,
-     google_protobuf_descriptor_pb, google_protobuf_duration_pb, google_protobuf_empty_pb,
-     google_protobuf_field_mask_pb, google_protobuf_source_context_pb,
-     google_protobuf_struct_pb, google_protobuf_timestamp_pb, google_protobuf_type_pb,
-     google_protobuf_wrappers_pb].
+    [module_name(F, #{}, #{}) || F <- ?BOOTSTRAPPED].
 
 %%====================================================================
 %% 总入口
@@ -146,12 +142,19 @@ render(Text) ->
     {ok, Toks, _} = erl_scan:string(Src, 1, [text]),
     Forms = split_forms(Toks, [], []),
     {Trees, RawForms} = parse_forms(Src, Forms, [], []),
-    Out = erl_prettypr:format(erl_syntax:form_list(Trees),
-                              [{paper, 100}, {ribbon, 90}, {encoding, utf8}]),
-    unicode:characters_to_binary([first_comment(Src), RawForms, Out, "\n"]).
+    Format = fun(Ts) -> erl_prettypr:format(erl_syntax:form_list(Ts),
+                                            [{paper, 100}, {ribbon, 90}, {encoding, utf8}])
+             end,
+    Out = case RawForms of
+              [] -> Format(Trees);
+              %% 原样保留的 form 放在 -module 之后
+              _ -> [ModForm | Rest] = Trees,
+                   [Format([ModForm]), "\n\n", RawForms, Format(Rest)]
+          end,
+    unicode:characters_to_binary([first_comment(Src), Out, "\n"]).
 
-%% OTP 28 的解析器还不认识 native records 的 -record #Name{}/-export_record。
-%% 这几个 form 原样保留，等支持该实验语法的 OTP 可以直接编译。
+%% OTP 28 的解析器还不认识 native records 的 -record #Name{}（`-export_record` / `-import_record`
+%% 是普通属性的写法，能解析）。这些 form 按 token 原样拼回文本保留，等支持该实验语法的 OTP 编译。
 parse_forms(_Src, [], Trees, Raw) ->
     {lists:reverse(Trees), lists:reverse(Raw)};
 parse_forms(Src, [F | Rest], Trees, Raw) ->
@@ -167,23 +170,30 @@ parse_forms(Src, [F | Rest], Trees, Raw) ->
     end.
 
 native_record_form([{'-', _}, {atom, _, record}, {'#', _} | _]) -> true;
-native_record_form([{'-', _}, {atom, _, Tag} | _])
-    when Tag =:= export_record; Tag =:= import_record -> true;
 native_record_form(_) -> false.
 
-raw_form(Toks) ->
-    [case Toks of
-         [{'-', _}, {atom, _, record}, {'#', _} | Rest] ->
-             ["-record #", token_texts(Rest)];
-         _ ->
-             token_texts(Toks)
-     end, "\n"].
+raw_form([{'-', _}, {atom, _, record}, {'#', _} | Rest]) ->
+    ["-record #", token_texts(Rest), "\n"].
 
-token_texts(Toks) ->
-    lists:join("", [begin
-                        {text, Prop} = lists:keyfind(text, 1, element(2, T)),
-                        Prop
-                    end || T <- Toks]).
+%% token 之间补空格（直接相连会改变扫描结果，如 `=<<>>` 扫成 `=<` `<` `>>`）；
+%% 括号内侧、逗号与句点前、原子与紧跟的 `{` 之间不加
+token_texts([]) -> [];
+token_texts([T]) -> [text(T)];
+token_texts([A, B | Rest]) ->
+    Sep = case {element(1, A), element(1, B)} of
+              {_, C} when C =:= ','; C =:= '}'; C =:= ')'; C =:= ']'; C =:= dot -> "";
+              {C, _} when C =:= '{'; C =:= '('; C =:= '['; C =:= '#' -> "";
+              {'<<', '>>'} -> "";
+              {atom, '{'} -> "";
+              %% 记录缺省值里只有一元的正负号（如 +0.0）
+              {S, N} when (S =:= '+' orelse S =:= '-'), (N =:= integer orelse N =:= float) -> "";
+              _ -> " "
+          end,
+    [text(A), Sep | token_texts([B | Rest])].
+
+text(T) ->
+    {text, Text} = lists:keyfind(text, 1, element(2, T)),
+    Text.
 
 first_comment(Src) ->
     [L | _] = string:split(Src, "\n"),

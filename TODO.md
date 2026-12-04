@@ -70,4 +70,10 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 ## 发布
 
 - [ ] 发布到 hex：beamai_protobuf、beamai_protoc、rebar3_beamai_grpc、beamai_grpc、beamai_grpc_server、beamai_grpc_client。
-- [ ] 推送：本地 main 领先 origin 13 个提交，未推送。
+- [ ] 推送：本地 main 领先 origin 若干提交，未推送。
+
+## 审查修复（2026-12-04，未提交）
+
+M12 已完成条目审查出的约 30 个问题已修复（grpc-web、连接年龄、hedging、records、protoc 插件、bootstrap 检查），
+清单见 [tasks/M12-later.md](tasks/M12-later.md) 末节。注意一处用法变化：protoc 插件要用
+`_build/default/bin/protoc-gen-beamai`（或设 `BEAMAI_PROTOC_PLUGIN=1`），直接把 `beamai_protoc` 当插件不再可行。

@@ -98,6 +98,11 @@ hedging_service_config_test_() ->
                    Parse(#{<<"methodConfig">> =>
                                [#{<<"name">> => [#{<<"service">> => <<"a.S">>}],
                                  <<"hedgingPolicy">> => #{<<"maxAttempts">> => 2}}]})),
+     %% nonFatalStatusCodes 可以是空表（repeated 字段）
+     ?_assertMatch({ok, _},
+                   Parse(#{<<"methodConfig">> =>
+                               [#{<<"name">> => [#{<<"service">> => <<"a.S">>}],
+                                 <<"hedgingPolicy">> => H(#{<<"nonFatalStatusCodes">> => []})}]})),
      %% 不合法
      ?_assertMatch({error, _},
                    Parse(#{<<"methodConfig">> => [#{<<"hedgingPolicy">> => H(#{<<"maxAttempts">> => 1})}]})),

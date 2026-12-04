@@ -103,18 +103,21 @@ inflate_loop(_Z, {need_dictionary, _, _}, _Acc, _N, _Max) ->
 -doc "`grpc-accept-encoding` 的值：全部已支持的算法。".
 -spec accept_header() -> binary().
 accept_header() ->
+    %% 缓存带着算它时的自定义算法表：与当前的表不同（还没算过，或与 register/1 并发时写进了旧值）
+    %% 就重算，所以不会一直停在旧值上
+    Custom = custom(),
     case persistent_term:get(?ACCEPT_KEY, undefined) of
-        undefined ->
-            H = accept_header(names()),
-            persistent_term:put(?ACCEPT_KEY, H),
-            H;
-        H ->
-            H
+        {Custom, H} -> H;
+        _ -> refresh_accept(Custom)
     end.
 
 %% 登记 / 注销之后重算（很少发生）
-refresh_accept() ->
-    persistent_term:put(?ACCEPT_KEY, accept_header(names())).
+refresh_accept() -> _ = refresh_accept(custom()), ok.
+
+refresh_accept(Custom) ->
+    H = accept_header(names()),
+    persistent_term:put(?ACCEPT_KEY, {Custom, H}),
+    H.
 
 -spec accept_header([binary()]) -> binary().
 accept_header(Names) -> iolist_to_binary(lists:join(<<",">>, Names)).

@@ -37,15 +37,16 @@ init(Sid, Req, #{beamai_grpc_server := Config}) ->
         {ok, Entry, Codec, Parsed, Web} -> start(Sid, Req, Config, Entry, Codec, Parsed, Web)
     end.
 
-check(#{method := <<"OPTIONS">>} = _Req, Config) ->
+check(#{method := <<"OPTIONS">>, headers := Hs}, Config) ->
     %% 浏览器的 CORS 预检
-    case cors_headers(Config) of
-        [] -> {reject, [{response, 405, #{<<"allow">> => <<"POST">>}, <<>>}, stop]};
-        Hs -> {reject, [{response, 204, to_map(Hs), <<>>}, stop]}
+    case Config of
+        #{grpc_web := #{cors := Origin}} when is_binary(Origin) ->
+            Cors = bgs_web:cors_headers(Origin, maps:get(<<"access-control-request-headers">>, Hs, undefined)),
+            {reject, [{response, 204, to_map(Cors), <<>>}, stop]};
+        _ -> reject_405(Config)
     end;
-check(#{method := Method} = Req, Config) when Method =/= <<"POST">> ->
-    _ = Req, _ = Config,
-    {reject, [{response, 405, #{<<"allow">> => <<"POST">>}, <<>>}, stop]};
+check(#{method := Method}, Config) when Method =/= <<"POST">> ->
+    reject_405(Config);
 check(#{headers := Hs, path := Path} = Req, Config) ->
     CT = maps:get(<<"content-type">>, Hs, undefined),
     case bg_headers:parse_content_type(CT) of
@@ -55,9 +56,9 @@ check(#{headers := Hs, path := Path} = Req, Config) ->
                 {ok, Web} ->
                     case grpc_web_enabled(Config) of
                         true -> grpc_check(Req, Config, Hs, Path, maps:get(subtype, Web), Web);
-                        false -> reject_415()
+                        false -> reject_415(Config)
                     end;
-                error -> reject_415()
+                error -> reject_415(Config)
             end
     end.
 
@@ -66,8 +67,8 @@ grpc_web_enabled(Config) -> maps:get(grpc_web, Config, false) =/= false.
 grpc_check(Req, Config, Hs, Path, Sub, Web) ->
     case {Web, cowboy_req:version(Req)} of
         %% 原生 gRPC 只能跑 HTTP/2；HTTP/1.1 是为 grpc-web 开的
-        {undefined, 'HTTP/1.1'} -> reject_415();
-        {undefined, 'HTTP/1.0'} -> reject_415();
+        {undefined, 'HTTP/1.1'} -> reject_415(Config);
+        {undefined, 'HTTP/1.0'} -> reject_415(Config);
         _ ->
             case {Web, maps:get(<<"te">>, Hs, undefined)} of
                 {undefined, <<"trailers">>} -> codec_check(Req, Config, Hs, Path, Sub, Web);
@@ -81,56 +82,62 @@ grpc_check(Req, Config, Hs, Path, Sub, Web) ->
 
 codec_check(Req, Config, _Hs, Path, Sub, Web) ->
     case bg_codec:lookup(Sub) of
-        error -> reject(Sub, Web, unimplemented, ["unsupported content-type subtype ", Sub]);
+        error -> reject(Sub, Web, Config, unimplemented, ["unsupported content-type subtype ", Sub]);
         {ok, Codec} ->
             check_path(Req, Config, Sub, Web, Codec,
                        bgs_registry:lookup(Path, maps:get(registry, Config)))
     end.
 
-check_path(_Req, _Config, Sub, Web, _Codec, error) ->
-    reject(Sub, Web, unimplemented, "unknown service or method");
-check_path(_Req, _Config, Sub, Web, _Codec, {ok, #{implemented := false, path := P}}) ->
-    reject(Sub, Web, unimplemented, ["method ", P, " is not implemented"]);
+check_path(_Req, Config, Sub, Web, _Codec, error) ->
+    reject(Sub, Web, Config, unimplemented, "unknown service or method");
+check_path(_Req, Config, Sub, Web, _Codec, {ok, #{implemented := false, path := P}}) ->
+    reject(Sub, Web, Config, unimplemented, ["method ", P, " is not implemented"]);
 check_path(#{headers := Hs} = Req, Config, Sub, Web, Codec, {ok, Entry}) ->
     Hs1 = case Web of
               undefined -> maps:to_list(Hs);
               _ -> bgs_web:request_headers(maps:to_list(Hs), Sub)
           end,
     case bg_headers:parse_request(Hs1, #{max_header_size => maps:get(max_header_size, Config)}) of
-        {error, {http, 415}} -> {reject, [{response, 415, #{}, <<>>}, stop]};
-        {error, E, Extra} -> {reject, trailers_only(Sub, Web, E, Extra)};
+        {error, {http, 415}} -> reject_415(Config);
+        {error, E, Extra} -> {reject, trailers_only(Sub, Web, Config, E, Extra)};
         {ok, Parsed} ->
             case auth(Config, Req) of
                 ok ->
                     case bg_timeout:remaining(maps:get(deadline, Parsed)) of
-                        0 -> reject(Sub, Web, deadline_exceeded, "deadline exceeded");
+                        0 -> reject(Sub, Web, Config, deadline_exceeded, "deadline exceeded");
                         _ -> {ok, Entry, Codec, Parsed, Web}
                     end;
-                {error, #{status := _} = E} -> {reject, trailers_only(Sub, Web, E, [])}
+                {error, #{status := _} = E} -> {reject, trailers_only(Sub, Web, Config, E, [])}
             end
     end.
 
 auth(#{auth := undefined}, _Req) -> ok;
 auth(#{auth := F}, #{peer := Peer, headers := Hs}) -> F(Peer, Hs).
 
-reject(Sub, Web, Status, Msg) -> {reject, trailers_only(Sub, Web, bg_error:new(Status, Msg), [])}.
+reject(Sub, Web, Config, Status, Msg) -> {reject, trailers_only(Sub, Web, Config, bg_error:new(Status, Msg), [])}.
 
-trailers_only(Sub, undefined, E, Extra) ->
+trailers_only(Sub, undefined, _Config, E, Extra) ->
     [{response, 200, to_map(bg_headers:trailers_only(Sub, E, Extra)), <<>>}, stop];
-trailers_only(_Sub, Web, E, Extra) ->
-    %% grpc-web：状态在 body 的最后一个帧里
+trailers_only(_Sub, Web, Config, E, Extra) ->
+    [web_trailers_only(Web, E, Extra ++ cors_headers(Config)), stop].
+
+%% grpc-web 的 Trailers-Only：状态在 body 里唯一的帧中
+web_trailers_only(Web, E, Extra) ->
     Frame = bgs_web:trailer_frame(bg_headers:trailers(E)),
     Body = case maps:get(mode, Web) of
-               text ->
-                   {C, Enc} = bgs_web:encode(Frame, #{buf => <<>>}),
-                   <<C/binary, (bgs_web:encode_finish(Enc))/binary>>;
+               text -> bgs_web:encode_text(Frame);
                binary -> Frame
            end,
     Hs = bgs_web:response_headers(Web, <<"identity">>) ++ Extra,
     Hs1 = [{<<"content-length">>, integer_to_binary(byte_size(Body))} | Hs],
-    [{response, 200, to_map(Hs1), Body}, stop].
+    {response, 200, to_map(Hs1), Body}.
 
-reject_415() -> {reject, [{response, 415, #{<<"content-length">> => <<"0">>}, <<>>}, stop]}.
+%% 415 / 405 也带上 CORS 头（配置了的话），浏览器才能看到状态而不是网络错误
+reject_415(Config) ->
+    {reject, [{response, 415, to_map([{<<"content-length">>, <<"0">>} | cors_headers(Config)]), <<>>}, stop]}.
+
+reject_405(Config) ->
+    {reject, [{response, 405, to_map([{<<"allow">>, <<"POST">>} | cors_headers(Config)]), <<>>}, stop]}.
 
 start(Sid, Req, Config, Entry, Codec, Parsed, Web) ->
     #{name := Server, compression := Prefs, handler_shutdown := Shutdown} = Config,
@@ -158,7 +165,7 @@ start(Sid, Req, Config, Entry, Codec, Parsed, Web) ->
     St = #{handler => Pid, ref => Ref, sub => Sub, accept => Accept,
            frame => bg_frame:new(#{max_recv => max_recv(Config, Entry), encoding => ReqEnc, flags => true}),
            pending => 0, withheld => 0, headers_sent => false, finished => false, trailers_md => [],
-           web => Web, web_enc => #{buf => <<>>}, web_dec => #{buf => <<>>},
+           web => Web, web_dec => #{buf => <<>>},
            cors => cors_headers(Config),
            pending_limit => maps:get(max_pending, Config, ?PENDING_LIMIT),
            alarms => [], acks_owed => 0, timer => Timer, t0 => T0, meta => Meta},
@@ -212,7 +219,12 @@ response_encoding([Alg | Rest], Accept) ->
 -spec data(cowboy_stream:streamid(), cowboy_stream:fin(), binary(), map()) -> {cowboy_stream:commands(), map()}.
 data(_Sid, _IsFin, _Data, #{finished := true} = St) -> {[], St};
 data(_Sid, IsFin, Data, St0) ->
-    {Raw, Dec, St} = web_decode(Data, IsFin, St0),
+    case web_decode(Data, IsFin, St0) of
+        {ok, Raw, Dec, St} -> data1(IsFin, Raw, Dec, St);
+        {error, bad_base64} -> fail(bg_error:new(internal, "invalid base64 in grpc-web-text request body"), St0)
+    end.
+
+data1(IsFin, Raw, Dec, St) ->
     #{frame := F0, handler := Pid, ref := Ref, pending := P0, withheld := W0} = St,
     Limit = maps:get(pending_limit, St, ?PENDING_LIMIT),
     case bg_frame:push(Dec, F0) of
@@ -239,13 +251,19 @@ data(_Sid, IsFin, Data, St0) ->
 
 %% grpc-web text 模式：进来的字节是 base64，先解开；请求结束时补齐最后的零头
 web_decode(Data, IsFin, #{web := #{mode := text}} = St) ->
-    {Bytes, Dec} = bgs_web:decode(Data, maps:get(web_dec, St)),
-    Fin = case IsFin of
-              fin -> bgs_web:decode_finish(Dec);
-              nofin -> <<>>
-          end,
-    {Data, <<Bytes/binary, Fin/binary>>, St#{web_dec => Dec}};
-web_decode(Data, _IsFin, St) -> {Data, Data, St}.
+    case bgs_web:decode(Data, maps:get(web_dec, St)) of
+        {ok, Bytes, Dec} ->
+            case IsFin of
+                nofin -> {ok, Data, Bytes, St#{web_dec => Dec}};
+                fin ->
+                    case bgs_web:decode_finish(Dec) of
+                        {ok, Tail} -> {ok, Data, <<Bytes/binary, Tail/binary>>, St#{web_dec => Dec}};
+                        {error, _} = E -> E
+                    end
+            end;
+        {error, _} = E -> E
+    end;
+web_decode(Data, _IsFin, St) -> {ok, Data, Data, St}.
 
 %% 协议层面的错误：结束调用并停掉 handler
 fail(E, #{handler := Pid} = St) ->
@@ -311,21 +329,16 @@ fixed_headers(#{sub := Sub} = St, Enc) ->
         Web -> bgs_web:response_headers(Web, Enc) ++ maps:get(cors, St, [])
     end.
 
-%% 发一帧：grpc-web text 模式要先 base64
-data_cmd(Frame, #{web := #{mode := text}} = St) ->
-    {Chunk, Enc} = bgs_web:encode(iolist_to_binary(Frame), maps:get(web_enc, St)),
-    {[{data, nofin, Chunk}], St#{web_enc => Enc}};
+%% 发一帧：grpc-web text 模式每帧单独 base64（各自补 padding，浏览器收到就能解）
+data_cmd(Frame, #{web := #{mode := text}} = St) -> {[{data, nofin, bgs_web:encode_text(Frame)}], St};
 data_cmd(Frame, St) -> {[{data, nofin, Frame}], St}.
 
 %% grpc-web 的 trailers 是响应体最后一帧：HTTP/1.1 需要用 fin 结束分块响应；
-%% HTTP/2 上 cowboy 会给这一帧加 END_STREAM。text 模式在这里把 base64 尾巴补齐。
+%% HTTP/2 上 cowboy 会给这一帧加 END_STREAM。
 web_final_cmd(Frame, Web, St) ->
     case maps:get(mode, Web) of
         binary -> {[{data, fin, Frame}], St};
-        text ->
-            {Chunk, Enc} = bgs_web:encode(Frame, maps:get(web_enc, St)),
-            Tail = bgs_web:encode_finish(Enc),
-            {[{data, fin, <<Chunk/binary, Tail/binary>>}], St#{web_enc => #{buf => <<>>}}}
+        text -> {[{data, fin, bgs_web:encode_text(Frame)}], St}
     end.
 
 ack(#{alarms := [], handler := Pid, ref := Ref} = St) ->
@@ -354,16 +367,7 @@ finish_cmds(E, true, _Sub, St) ->
 finish_cmds(E, false, Sub, St) ->
     case maps:get(web, St, undefined) of
         undefined -> {[{response, 200, to_map(bg_headers:trailers_only(Sub, E)), <<>>}], St};
-        Web ->
-            %% Trailers-Only：body 里只有状态帧
-            Frame = bgs_web:trailer_frame(bg_headers:trailers(E)),
-            Body = case maps:get(mode, Web) of
-                       text -> {C, _} = bgs_web:encode(Frame, #{buf => <<>>}), C;
-                       binary -> Frame
-                   end,
-            Hs = bgs_web:response_headers(Web, <<"identity">>) ++ maps:get(cors, St, []),
-            Hs1 = [{<<"content-length">>, integer_to_binary(byte_size(Body))} | Hs],
-            {[{response, 200, to_map(Hs1), Body}], St}
+        Web -> {[web_trailers_only(Web, E, maps:get(cors, St, []))], St}
     end.
 
 %%--------------------------------------------------------------------

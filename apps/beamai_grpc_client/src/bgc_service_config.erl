@@ -157,7 +157,7 @@ retry(R) when is_map(R) ->
 retry(R) -> bad({bad_retry_policy, R}).
 
 %% hedgingPolicy（A6）：maxAttempts 必填；hedgingDelay 可省（缺省 0：立即全发）；
-%% nonFatalStatusCodes 可省（缺省空：任何失败都是致命的）
+%% nonFatalStatusCodes 可省或为空表（缺省空：任何失败都是致命的）
 hedge(H) when is_map(H) ->
     Max = case maps:get(<<"maxAttempts">>, H, undefined) of
               N when is_integer(N), N >= 2 -> min(N, 5);
@@ -169,7 +169,7 @@ hedge(H) when is_map(H) ->
             end,
     Codes = case maps:get(<<"nonFatalStatusCodes">>, H, undefined) of
                 undefined -> [];
-                [_ | _] = Cs -> [code(C) || C <- Cs];
+                Cs when is_list(Cs) -> [code(C) || C <- Cs];
                 Cs -> bad({bad_non_fatal_status_codes, Cs})
             end,
     #{max_attempts => Max, delay => Delay, codes => Codes};

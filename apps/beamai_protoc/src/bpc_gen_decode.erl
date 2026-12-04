@@ -33,8 +33,8 @@ functions(#{messages := Msgs, ext_msgs := XMsgs, enum_refs := Refs} = M) ->
 api(Real, M) ->
     [case Real of
          [] -> [];
-         _ -> ["-spec decode_msg(binary(), atom()) -> term().\n",
-               "-spec decode_msg(binary(), atom(), list() | map()) -> term().\n"]
+         _ -> ["-spec decode_msg(binary(), atom()) -> ", bpc_gen_encode:value_type(M), ".\n",
+               "-spec decode_msg(binary(), atom(), list() | map()) -> ", bpc_gen_encode:value_type(M), ".\n"]
      end,
      "decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).\n",
      "decode_msg(Bin, Name, Opts) when is_binary(Bin) ->\n",

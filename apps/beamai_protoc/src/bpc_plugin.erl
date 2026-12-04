@@ -11,7 +11,7 @@ protoc 插件模式（`protoc-gen-beamai`，designs/protoc.md §9）：protoc �
 插件参数（protoc 的 `--beamai_out=<参数>:<输出目录>` 里的那部分，逗号分隔）：
 
 - `module_name_prefix` / `module_name_suffix` / `module_name`（`by_file` | `by_package`）；
-- `grpc`（`server` / `client` / 两者，用逗号分隔）：同时生成 gRPC 桩；
+- `grpc`（`server` | `client` | `both`；`grpc=server,client` 也行）：同时生成 gRPC 桩；
 - `oneof`（`tagged` | `flat`）、`no_json`、`no_unknown`；
 - `msg_format`（`maps` 缺省 | `records` | `native_records`）。
 
@@ -41,11 +41,26 @@ main(_Args) ->
 -spec run(binary()) -> binary().
 run(Bin) ->
     Req = google_protobuf_plugin_pb:decode_msg(Bin, ?REQ),
-    Resp = case generate(Req) of
-               {ok, Files} -> #{'file' => Files};
-               {error, Why} -> #{'error' => unicode:characters_to_binary(Why)}
-           end,
+    Resp0 = case generate(Req) of
+                {ok, Files} -> #{'file' => Files};
+                {error, Why} -> #{'error' => unicode:characters_to_binary(Why)}
+            end,
+    Resp = maps:merge(Resp0, supported_features()),
     iolist_to_binary(google_protobuf_plugin_pb:encode_msg(Resp, ?RESP)).
+
+-doc """
+响应里声明的能力：proto3 `optional` 与 editions（窗口同直接编译：`EDITION_PROTO2` ～
+`EDITION_2026`）。不声明的话 protoc 直接拒绝含 proto3 optional 的文件和所有 editions 文件。
+""".
+-spec supported_features() -> map().
+supported_features() ->
+    Feature = 'google.protobuf.compiler.CodeGeneratorResponse.Feature',
+    Edition = 'google.protobuf.Edition',
+    #{'supported_features' =>
+          google_protobuf_plugin_pb:enum_value(Feature, 'FEATURE_PROTO3_OPTIONAL')
+          bor google_protobuf_plugin_pb:enum_value(Feature, 'FEATURE_SUPPORTS_EDITIONS'),
+      'minimum_edition' => google_protobuf_descriptor_pb:enum_value(Edition, 'EDITION_PROTO2'),
+      'maximum_edition' => google_protobuf_descriptor_pb:enum_value(Edition, 'EDITION_2026')}.
 
 %%====================================================================
 %% 生成
@@ -114,13 +129,17 @@ out(File, Result, Opts) ->
 %% 参数
 
 opts(Param) ->
-    Parts = [string:trim(P) || P <- string:split(binary_to_list(Param), ",", all)],
-    lists:foldl(fun(P, Acc) -> opt(P, Acc) end, #{}, [P || P <- Parts, P =/= ""]).
+    Parts = [string:trim(P) || P <- string:split(unicode:characters_to_list(Param), ",", all)],
+    element(1, lists:foldl(fun opt_part/2, {#{}, none}, [P || P <- Parts, P =/= ""])).
 
-opt(P, Acc) ->
+%% 参数整体按逗号分段，所以 `grpc=server,client` 的 `client` 单独成段：
+%% 紧跟在 grpc 后面的裸 `server` / `client` 并进 grpc
+opt_part(P, {Acc, "grpc"}) when P =:= "server"; P =:= "client" ->
+    {Acc#{grpc => lists:usort([list_to_atom(P) | maps:get(grpc, Acc)])}, "grpc"};
+opt_part(P, {Acc, _Last}) ->
     case string:split(P, "=", leading) of
-        [K, V] -> opt(K, V, Acc);
-        [K] -> opt(K, "true", Acc)
+        [K, V] -> {opt(K, V, Acc), K};
+        [K] -> {opt(K, "true", Acc), none}
     end.
 
 opt("module_name_prefix", V, Acc) -> Acc#{module_name_prefix => V};

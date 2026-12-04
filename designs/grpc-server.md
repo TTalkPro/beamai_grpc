@@ -230,9 +230,12 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
   毫秒）：模块 `bgs_conn_age`，每个 server 一个进程。定期 `ranch:procs/2` 扫描连接，第一次看到某个连接时
   记下时刻并算一个到期时刻（年龄 ± 10% 的抖动，同一批进来的连接不会同时到期）。到期后
   `sys:terminate/3` 让 cowboy 的连接进程走 `initiate_closing`：先发 GOAWAY，已经开着的流照常收发，
-  流结束（或 cowboy 自己的 `goaway_complete_timeout` 到期）后连接才退出；宽限期到了连接还在就
-  `exit(Pid, kill)`。扫描间隔是年龄的 1/10（最少 1 s），所以到期时刻的精度就是扫描间隔；宽限期用定时器
-  精确到毫秒。监听没了（停机或被监督树重启）这个进程自己退出。
+  流结束后连接才退出；宽限期到了连接还在就 `exit(Pid, kill)`。cowboy 自己在优雅关闭时还有
+  `goaway_complete_timeout`，配了连接年龄时把它设成宽限期（`infinity` 即不限，否则取宽限期与
+  `shutdown_timeout` 中大的那个），停机仍受 ranch 的 `shutdown`（= `shutdown_timeout`）约束。扫描间隔是年龄的
+  1/10（最少 1 s），所以到期时刻的精度就是扫描间隔；宽限期用定时器精确到毫秒。`stop/1` 停掉这个进程；
+  监听被 ranch 的监督树重启时它每 500 ms 再看一次，连续 5 s 不在才退出；`child_spec/2` 换了选项重启时，
+  没有 `max_connection_age` 就停掉上一次留下的进程。
   验收：`bgs_SUITE` 的 `max_connection_age`（裸连接收到 GOAWAY，之后连接结束、监听照常服务）、
   `max_connection_age_grace`（宽限期到了连接被杀掉，handler 进程跟着死）、
   `max_connection_age_stream`（GOAWAY 之后已经开着的流照常跑完）。
@@ -252,11 +255,27 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 - 二进制模式的响应帧格式和 gRPC 相同；trailers 不用 HTTP/2 trailers，而是响应体最后一个帧（首字节 `0x80`），
   帧载荷是 HTTP/1 头块。HTTP/1.1 上最后一帧用 `{data, fin, _}` 结束 chunked；HTTP/2 上这一帧带 END_STREAM。
   Trailers-Only 也是 HTTP 200 + 只有 trailers 帧，并设置 `content-length`。
-- text 模式请求方向按 4 字符一组增量 base64 解码，容忍分组跨 TCP 段和分段 padding；响应方向按 3 字节一组
-  增量编码，最后一帧用 `encode_finish/1` 补 padding。
-- `OPTIONS` 只用来处理 CORS 预检，配置 `cors => Origin` 时回 204 和 `access-control-*`；普通 RPC 的响应头也带
-  这组 CORS 头。浏览器需要的 `grpc-status` / `grpc-message` / `grpc-status-details-bin` 在
-  `access-control-expose-headers` 里暴露。
-- 验收：`bgs_web_SUITE` 9 例（binary / text unary、server stream、错误 Trailers-Only、unimplemented、HTTP/1.1
-  原生拒绝、CORS 普通 / 预检、content-type 参数）；`bgs_web_tests` 覆盖 content-type、trailers 帧与增量
-  base64。
+- text 模式请求方向按 4 字符一组增量 base64 解码，容忍分组跨 TCP 段和分段 padding，不合法时调用以 `internal`
+  结束；响应方向每个帧单独编码、各自补 padding（PROTOCOL-WEB.md 允许，Envoy 也这样），每条消息发出就能被
+  浏览器解开。
+- HTTP/1.1 上浏览器带的传输层头（`origin`、`referer`、`accept*`、`sec-*`、`x-grpc-web` 等）不进 metadata，
+  也不算进请求头大小上限；`cookie`、`x-user-agent`、`authorization` 和自定义头照常进 metadata。
+- 打开 grpc-web 后 h2c（prior knowledge）连接先经过 cowboy_http，它的 `request_timeout`（缺省 5 s）在客户端
+  发 preface 之前生效：连上后 5 s 不发 preface 的客户端会被断开。需要时用 `http2_opts => #{request_timeout => ...}`
+  调大。
+- `OPTIONS` 只用来处理 CORS 预检，配置 `cors => Origin` 时回 204 和 `access-control-*`：`allow-headers` 原样回
+  请求的 `access-control-request-headers`（自定义 metadata 也能过预检），没给时用缺省列表。所有响应（包括在
+  init 里就拒绝的 Trailers-Only、415、405）都带 `access-control-allow-origin` 与 `expose-headers`
+  （`grpc-status` / `grpc-message` / `grpc-status-details-bin` / `grpc-encoding` / `grpc-accept-encoding`）；
+  响应 metadata 的名字事先不知道，浏览器读不到，这一点与 Envoy 的缺省行为相同。
+- 验收：`bgs_web_SUITE` 14 例（binary / text unary、server stream、错误 Trailers-Only、unimplemented、HTTP/1.1
+  原生拒绝、CORS 普通 / 预检、content-type 参数；text 模式的错误状态、逐帧编码的流、不合法 base64、拒绝时的
+  CORS、预检回显请求头）；`bgs_web_tests` 覆盖 content-type、trailers 帧、base64 与请求头过滤。
+
+**审查修复（2026-12-04）**：text 模式的 Trailers-Only 丢最后 1–2 字节、流式消息的尾巴拖到下一帧（改为逐帧编码）；
+init 里拒绝的响应缺 CORS 头；不合法 base64 让流处理器崩溃；`max_connection_age_grace => infinity` 实际被
+`goaway_complete_timeout`（= `shutdown_timeout`）截成约 31 s；连接年龄进程在监听重启时永久退出、换选项重启后残留；
+reflection 的 `deps` 存在 `persistent_term` 里，`child_spec` 重启后残留（改为从监听的协议选项读）；
+`max_connection_age` / `max_connection_age_grace` / `reflection` / `grpc_web` / `max_recv_window` / `max_pending`
+写错时要到运行时才暴露（改为启动时报 `{bad_option, Key, Value}`）；`grpc-accept-encoding` 缓存与
+`bg_compress:register/1` 并发时可能停在旧值（缓存带上算它时的算法表，不一致就重算）。

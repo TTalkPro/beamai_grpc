@@ -16,7 +16,9 @@ all() ->
      unknown_fields, max_depth, required_fields, utf8, implicit_presence, negative_int32,
      last_wins_and_merge, delimited_editions, deterministic, oneof_flat, merge_msgs,
      verify_msg, extensions, descriptor, module_naming, errors, introspection, api,
-     record_messages, record_wkt, native_record_text, enum_only].
+     record_messages, record_wkt, record_enum_map_defaults, record_unknown_extensions,
+     record_verify, record_flat_oneof, record_bootstrapped_dep, record_any_json,
+     record_warnings, native_record_text, enum_only].
 
 %%--------------------------------------------------------------------
 
@@ -38,6 +40,28 @@ gen(Config, [{Main, _} | _] = Files, Opts) ->
 write(Path, Src) ->
     ok = filelib:ensure_dir(Path),
     file:write_file(Path, Src).
+
+%% 同 gen/3，但生成的模块全部按 warnings_as_errors 编译（告警即失败）；返回 {主模块, 目录}
+gen_strict(Config, [{Main, _} | _] = Files, Opts) ->
+    Dir = filename:join(?config(priv_dir, Config), "p" ++ integer_to_list(erlang:unique_integer([positive]))),
+    [ok = write(filename:join(Dir, N), Src) || {N, Src} <- Files],
+    {ok, Outs} = beamai_protoc:compile_files([filename:join(Dir, N) || {N, _} <- Files],
+                                             [{include_paths, [Dir]}, {out_erl, Dir} | Opts]),
+    [begin
+         {ok, M, Bin, []} = compile:file(Erl, [binary, return, warnings_as_errors]),
+         {module, M} = code:load_binary(M, Erl, Bin)
+     end || #{erl := Erl} <- Outs, Erl =/= none],
+    #{module := Mod} = hd([O || #{proto := P} = O <- Outs, filename:basename(P) =:= Main]),
+    {Mod, Dir}.
+
+%% 引用生成的 .hrl 写一个小模块（测试里用 #Rec{} 语法），编译加载
+helper(Dir, Name, Hrl, Body) ->
+    Path = filename:join(Dir, Name ++ ".erl"),
+    ok = file:write_file(Path, ["-module(", Name, ").\n-compile([export_all, nowarn_export_all]).\n",
+                                "-include(\"", Hrl, "\").\n", Body]),
+    {ok, M, Bin, []} = compile:file(Path, [binary, return, warnings_as_errors, {i, Dir}]),
+    {module, M} = code:load_binary(M, Path, Bin),
+    M.
 
 enc(Mod, Msg, Name) -> iolist_to_binary(Mod:encode_msg(Msg, Name)).
 
@@ -372,19 +396,164 @@ message M { google.protobuf.Timestamp t = 1; }
     ?assertEqual(Rec, Dec),
     ?assertEqual(#{t => #{seconds => 5, nanos => 0}}, Mod:'$to_map'(Dec, 'rw.M')).
 
+%% proto3 枚举字段（本文件 / 导入）、map 字段（值是消息）的 record 缺省值：
+%% #Rec{} 能直接编码，空消息解码出来就是 #Rec{}
+record_enum_map_defaults(Config) ->
+    {Mod, Dir} = gen_strict(Config,
+        [{"rd.proto", <<"syntax = \"proto3\"; package rd;
+import \"rde.proto\";
+enum Color { RED = 0; GREEN = 1; }
+message S { int32 x = 1; }
+message M { Color color = 1; rde.Shade shade = 2; repeated Color colors = 3;
+  map<string, S> by_name = 4; map<int32, int32> nums = 5; S s = 6; repeated S ss = 7;
+  double d = 8; bool b = 9; bytes raw = 10; }
+">>},
+         {"rde.proto", <<"syntax = \"proto3\"; package rde; enum Shade { DARK = 0; LIGHT = 1; }">>}],
+        [{msg_format, records}]),
+    Helper = helper(Dir, "rd_helper", "rd_pb.hrl",
+                    "default() -> #'rd.M'{}.\n"
+                    "full() -> #'rd.M'{color = 'GREEN', shade = 'LIGHT', colors = ['GREEN', 'RED'],\n"
+                    "                  by_name = #{<<\"k\">> => #'rd.S'{x = 3}}, nums = #{1 => 2},\n"
+                    "                  s = #'rd.S'{x = 4}, ss = [#'rd.S'{x = 5}]}.\n"),
+    Default = Helper:default(),
+    ?assertMatch({'rd.M', 'RED', 'DARK', [], #{}, #{}, undefined, [], +0.0, false, <<>>, <<>>},
+                 Default),
+    ?assertEqual(<<>>, enc(Mod, Default, 'rd.M')),
+    ?assertEqual(Default, Mod:decode_msg(<<>>, 'rd.M')),
+    ?assertEqual(Default, Mod:'$from_map'(#{}, 'rd.M')),
+    Full = Helper:full(),
+    ?assertEqual(Full, Mod:decode_msg(enc(Mod, Full, 'rd.M'), 'rd.M')),
+    ?assertEqual(Full, Mod:from_json(Mod:to_json(Full, 'rd.M'), 'rd.M')).
+
+%% 未知字段与扩展经 record 往返不丢；merge_msgs 也保留
+record_unknown_extensions(Config) ->
+    {Mod, _Dir} = gen_strict(Config,
+        [{"ru.proto", <<"syntax = \"proto2\"; package ru;
+message M { optional int32 a = 1; extensions 100 to 199; }
+extend M { optional int32 ext = 100; }
+">>}],
+        [{msg_format, records}]),
+    Ext = <<160, 6, 5>>,           %% 100: varint 5
+    Unk = <<152, 15, 7>>,          %% 243: varint 7
+    Bin = <<8, 1, Ext/binary, Unk/binary>>,
+    Rec = Mod:decode_msg(Bin, 'ru.M'),
+    ?assertMatch({'ru.M', 1, Unk, #{100 := {raw, Ext}}}, Rec),
+    ?assertEqual(Bin, enc(Mod, Rec, 'ru.M')),
+    ?assertEqual(#{a => 1, '$unknown' => Unk, '$extensions' => #{100 => {raw, Ext}}},
+                 Mod:'$to_map'(Rec, 'ru.M')),
+    Merged = Mod:merge_msgs(Rec, Mod:decode_msg(<<8, 2>>, 'ru.M'), 'ru.M'),
+    ?assertMatch({'ru.M', 2, Unk, #{100 := {raw, Ext}}}, Merged),
+    %% 空的未知字段 / 扩展不进 map
+    ?assertEqual(#{a => 1}, Mod:'$to_map'(Mod:decode_msg(<<8, 1>>, 'ru.M'), 'ru.M')).
+
+%% verify_msg 在 records 格式下照样返回 {error, {Path, Reason}}，不抛异常
+record_verify(Config) ->
+    {Mod, _Dir} = gen_strict(Config,
+        [{"rv.proto", <<"syntax = \"proto3\"; package rv;
+message S { int32 x = 1; }
+message M { S s = 1; repeated S ss = 2; map<string, S> m = 3; int32 i = 4; }
+">>}],
+        [{msg_format, records}]),
+    Ok = Mod:'$from_map'(#{s => #{x => 1}, ss => [#{x => 2}], m => #{<<"k">> => #{x => 3}}}, 'rv.M'),
+    ?assertEqual(ok, Mod:verify_msg(Ok, 'rv.M')),
+    Bad = fun(Pos, V) -> setelement(Pos, Ok, V) end,
+    ?assertMatch({error, {[s], _}}, Mod:verify_msg(Bad(2, 5), 'rv.M')),
+    ?assertMatch({error, {[ss], _}}, Mod:verify_msg(Bad(3, foo), 'rv.M')),
+    ?assertMatch({error, {[ss | _], _}}, Mod:verify_msg(Bad(3, [7]), 'rv.M')),
+    ?assertMatch({error, {[m], _}}, Mod:verify_msg(Bad(4, [x]), 'rv.M')),
+    ?assertMatch({error, {[i], _}}, Mod:verify_msg(Bad(5, <<"x">>), 'rv.M')),
+    BadS = setelement(2, Mod:'$from_map'(#{}, 'rv.S'), a),
+    ?assertMatch({error, {[s, x], _}}, Mod:verify_msg(Bad(2, BadS), 'rv.M')),
+    ?assertMatch({error, {[], _}}, Mod:verify_msg(Mod:'$from_map'(#{}, 'rv.S'), 'rv.M')),
+    ?assertMatch({error, {[], _}}, Mod:verify_msg(42, 'rv.M')),
+    ?assertError({protobuf_encode, _, _}, Mod:encode_msg(Bad(2, 5), 'rv.M')).
+
+%% records + oneof flat：每个成员是 record 的一个字段
+record_flat_oneof(Config) ->
+    {Mod, _Dir} = gen_strict(Config,
+        [{"rof.proto", <<"syntax = \"proto3\"; package rof; message S { int32 x = 1; }
+message M { oneof o { int32 a = 1; S s = 2; } }">>}],
+        [{msg_format, records}, {oneof, flat}]),
+    Rec = Mod:decode_msg(<<8, 3, 18, 2, 8, 4>>, 'rof.M'),
+    ?assertEqual({'rof.M', undefined, {'rof.S', 4, <<>>}, <<>>}, Rec),
+    ?assertEqual(<<18, 2, 8, 4>>, enc(Mod, Rec, 'rof.M')).
+
+%% 字段类型来自自举模块（包括 google/protobuf/compiler/plugin.proto）：那边是 map，直接透传
+record_bootstrapped_dep(Config) ->
+    {Mod, _Dir} = gen_strict(Config,
+        [{"rp.proto", <<"syntax = \"proto3\"; package rp;
+import \"google/protobuf/compiler/plugin.proto\";
+import \"google/protobuf/duration.proto\";
+message W { google.protobuf.compiler.CodeGeneratorRequest req = 1;
+  repeated google.protobuf.Duration ds = 2; }
+">>}],
+        [{msg_format, records}]),
+    ?assert(lists:member(google_protobuf_plugin_pb, bpc_gen_erl:bootstrapped_modules())),
+    Rec = Mod:'$from_map'(#{req => #{parameter => <<"x">>}, ds => [#{seconds => 1, nanos => 0}]},
+                          'rp.W'),
+    Dec = Mod:decode_msg(enc(Mod, Rec, 'rp.W'), 'rp.W'),
+    ?assertMatch({'rp.W', #{parameter := <<"x">>}, [#{seconds := 1}], <<>>}, Dec).
+
+%% Any 里装 records 格式的消息：JSON 运行时内部按 map 处理
+record_any_json(Config) ->
+    {Mod, _Dir} = gen_strict(Config,
+        [{"ra.proto", <<"syntax = \"proto3\"; package ra;
+import \"google/protobuf/any.proto\";
+message Inner { double d = 1; }
+message M { repeated google.protobuf.Any anys = 1; }
+">>}],
+        [{msg_format, records}]),
+    ok = bpb_registry:register(Mod),
+    Inner = enc(Mod, Mod:'$from_map'(#{d => 2.0}, 'ra.Inner'), 'ra.Inner'),
+    Url = <<"type.googleapis.com/ra.Inner">>,
+    Rec = Mod:'$from_map'(#{anys => [#{type_url => Url, value => Inner}]}, 'ra.M'),
+    Json = Mod:to_json(Rec, 'ra.M'),
+    ?assertEqual(#{<<"anys">> => [#{<<"@type">> => Url, <<"d">> => 2.0}]}, Json),
+    ?assertEqual(Rec, Mod:from_json(Json, 'ra.M')).
+
+%% records 输出（含只有枚举的文件）在 warnings_as_errors 下编译通过
+record_warnings(Config) ->
+    {_Mod, _Dir} = gen_strict(Config,
+        [{"rwa.proto", <<"syntax = \"proto2\"; package rwa;
+import \"rwe.proto\";
+message M { optional M parent = 1; optional group G = 2 { optional int32 y = 3; }
+  map<string, M> m = 4; repeated M rs = 5; optional rwe.E e = 6; }
+">>},
+         {"rwe.proto", <<"syntax = \"proto3\"; package rwe; enum E { E0 = 0; }">>}],
+        [{msg_format, records}]),
+    ok.
+
+%% native_records：OTP 28 编译不了，只检查文本——-record #Name{} 在 -module 之后，
+%% 能扫描，改写成 tuple record 的写法后能解析（字段部分语法正确）
 native_record_text(Config) ->
     Dir = filename:join(?config(priv_dir, Config), "native"),
     ok = write(filename:join(Dir, "nf.proto"),
-               <<"syntax = \"proto3\"; package nf; message M { int32 a = 1; }">>),
+               <<"syntax = \"proto3\"; package nf; message M { int32 a = 1; bytes b = 2;
+  double d = 3; repeated int32 r = 4; map<string, int32> m = 5; }">>),
     {ok, [#{erl := Erl, hrl := Hrl}]} =
         beamai_protoc:compile_file(filename:join(Dir, "nf.proto"),
                                    [{msg_format, native_records}, {out_erl, Dir},
                                     {out_hrl, Dir}, {include_paths, [Dir]}]),
     {ok, ErlSrc} = file:read_file(Erl),
     {ok, HrlSrc} = file:read_file(Hrl),
-    ?assertNotEqual(nomatch, binary:match(ErlSrc, <<"-record #">>)),
+    {ModPos, _} = binary:match(ErlSrc, <<"-module(nf_pb).">>),
+    {RecPos, _} = binary:match(ErlSrc, <<"-record #">>),
+    ?assert(ModPos < RecPos),
     ?assertNotEqual(nomatch, binary:match(ErlSrc, <<"-export_record">>)),
-    ?assertNotEqual(nomatch, binary:match(HrlSrc, <<"-import_record">>)).
+    ?assertNotEqual(nomatch, binary:match(HrlSrc, <<"-import_record">>)),
+    [RecLine] = [L || L <- binary:split(ErlSrc, <<"\n">>, [global]),
+                      binary:match(L, <<"-record #">>) =/= nomatch],
+    {ok, Toks, _} = erl_scan:string(binary_to_list(RecLine)),
+    ?assertNot(lists:keymember('=<', 1, Toks)),
+    %% -record #Name{Fields}.  →  -record(Name, {Fields}).
+    [{'-', _}, {atom, _, record}, {'#', _}, Name | Body] = Toks,
+    {[{dot, _} = Dot, {'}', _} = Close | RevFields], _} = {lists:reverse(Body), ok},
+    Tuple = [{'-', 1}, {atom, 1, record}, {'(', 1}, Name, {',', 1}]
+        ++ lists:reverse(RevFields) ++ [Close, {')', 1}, Dot],
+    ?assertMatch({ok, {attribute, _, record, {'nf.M', [_, _, _, _, _, _]}}},
+                 erl_parse:parse_form(Tuple)),
+    %% record 的匹配不用 element/2（native record 不是 tuple）
+    ?assertEqual(nomatch, binary:match(ErlSrc, <<"element(1">>)).
 
 %% 只有枚举的文件（如 google/rpc/code.proto）：消息函数照常报 unknown_message，枚举可用；
 %% 消息相关函数和枚举编码函数带 nowarn_function（否则 dialyzer 报 no_return / 不可能的 guard）

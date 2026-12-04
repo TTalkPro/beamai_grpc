@@ -116,6 +116,11 @@ hedgingPolicy（A6，与 retryPolicy 互斥）：
   发送方向已关闭的补 END_STREAM。
 - `grpc-previous-rpc-attempts` 记累计尝试数（hedge 与透明重试都计入）。
 - `retryThrottling` 同时约束 hedge：令牌不足（≤ maxTokens / 2）时不再发新的 hedge。
+- 非致命失败带 `grpc-retry-pushback-ms`：合法值把下一条 hedge 改在这么多毫秒后发；负数或不合法
+  则不再发新的 hedge（还在飞的照旧）。
+- 缓存超过上限即提交：只留最早发出的那条尝试，其余取消。
+- 所有尝试都非致命失败、下一条还没到点时，`send` 只写缓存，由下一条 hedge 重放。
+- 所有尝试都失败且不会再有新的 hedge 时，返回最后一次的错误。
 
 ## 7. 拦截器
 
@@ -230,7 +235,13 @@ channel 空闲、service config / 重试、透明重试在 M10。
     `nonFatalStatusCodes`（缺省空表）；
   - 第一次立即发，之后每 `hedgingDelay` 发一条并行尝试；任一尝试收到响应头即提交并取消其余；
   - 非致命失败只结束该尝试，其它 hedge 继续；致命失败取消其余并返回错误；
-  - 令牌不足（`retryThrottling`）时不再发新的 hedge。
+  - 令牌不足（`retryThrottling`）时不再发新的 hedge；pushback 负数同样冻结 hedge，合法值改下一条的时间；
+  - 尝试级状态（连接、gun 流、解帧缓冲、窗口欠账）按流引用存在 `atts` map；`wait` 每处理一条消息就把
+    状态写回进程字典（`recv` 超时、`headers/2` 都只读进程字典）；
+  - 发 hedge 不等连接：channel 不是 ready 时这次 hedge 记为失败（计入 maxAttempts），到点再发下一条；
+    透明重试换掉某条 hedge 时选不到连接，只结束这一条；
+  - 限制：hedge 定时器发到调用方进程，只有调用方在 `recv` / `recv_all` / `headers` 里等待时才会发出
+    新的 hedge（unary 不受影响；client streaming 只 `send` 不收时，hedge 推迟到开始收）。
 - method config：`waitForReady` 被调用参数显式覆盖；`timeout` 与调用参数取早的；消息大小与 channel
   选项取小的。
 - 新增 telemetry 事件 `[beamai_grpc, client, subchannel, state_change]`（`address`、`from`、`to`）。

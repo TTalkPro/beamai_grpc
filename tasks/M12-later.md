@@ -31,3 +31,20 @@
 - ☐ 客户端精确发送背压：等 gun 暴露流的本地发送缓冲大小（designs/grpc-client.md §11）。
 - ☐ 服务端 ping strike、主动 PING：要 cowboy 支持（designs/grpc-server.md §12）。
 - ☐ 连接进程开销（designs/bench-grpc.md）：小消息 unary 时连接进程占约九成 reductions，看 cowlib 头校验与每 RPC 的 socket 写次数能否合并。
+
+## 2026-12-04 审查修复
+
+对 M12 已完成的条目做了一轮代码审查，修复：
+
+- grpc-web：text 模式 Trailers-Only 丢尾、流式消息尾巴拖到下一帧（改为逐帧编码）、init 拒绝缺 CORS 头、
+  不合法 base64 崩溃；预检回显请求头；浏览器传输层头不进 metadata。
+- 连接年龄：`max_connection_age_grace => infinity` 被 `goaway_complete_timeout` 截成约 31 s；扫描进程在监听重启时
+  退出 / 换选项后残留；坏选项启动时就报错。reflection `deps` 不再存 persistent_term。
+- hedging：流式 hedging 在 recv 超时 / headers/2 后挂住；退避期间 deadline 到期崩溃（也影响 retryPolicy）；
+  `nonFatalStatusCodes: []` 被判不合法；hedging 不理 pushback；挑不到连接时不再排下一个 hedge；
+  透明重试失败结束整个调用；hedge 的 pick 可能阻塞；hedge 之间 send 返回 closed；缓存溢出不取消其余 hedge。
+- records：proto3 枚举字段生成崩溃；map 字段缺省 `[]`；编码 / 合并 / 校验丢未知字段与扩展；
+  `verify_msg` 抛异常；生成代码有告警；Any 的 JSON；bootstrapped 模块名；native_records 输出顺序与分词。
+- protoc 插件：没声明 `supported_features`（protoc 拒绝 proto3 optional 与 editions）；`grpc=server,client`；
+  插件模式改为显式进入（`protoc-gen-beamai` 名字 / `BEAMAI_PROTOC_PLUGIN=1`），不再按 stdin 猜。
+- 生成器在 maps 模式下也把 spec 放宽成 `term()`、hrl 多一个空行（bootstrap 检查失败），已恢复为与之前逐字节相同。

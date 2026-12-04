@@ -56,14 +56,19 @@ cowboy 的 HTTP/2 防洪限制按 gRPC 的流量调高了缺省值（cowboy 原�
 -doc "启动一个监听。".
 -spec start(atom(), opts()) -> {ok, pid()} | {error, term()}.
 start(Name, Opts) ->
-    {Transport, TransOpts, ProtoOpts} = listener_args(Name, Opts),
+    try listener_args(Name, Opts) of
+        Args -> start1(Name, Args)
+    catch
+        error:{bad_option, _, _} = Why -> {error, Why}
+    end.
+
+start1(Name, {Transport, TransOpts, ProtoOpts}) ->
     Res = case Transport of
               tcp -> cowboy:start_clear(ref(Name), TransOpts, ProtoOpts);
               tls -> cowboy:start_tls(ref(Name), TransOpts, ProtoOpts)
           end,
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
     _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
-    _ = element(1, Res) =:= ok andalso reflection_init(Name, ProtoOpts),
     Res.
 
 -doc """
@@ -76,7 +81,6 @@ stop(Name) ->
     Health = health_enabled(Name),
     _ = Health andalso beamai_grpc_health:shutdown(Name),
     ok = bgs_conn_age:stop(Name),
-    ok = reflection_clear(Name),
     Res = try ranch:suspend_listener(ref(Name)) of
               ok -> ranch:stop_listener(ref(Name));
               {error, not_found} -> {error, not_found}
@@ -86,7 +90,7 @@ stop(Name) ->
     _ = Health andalso beamai_grpc_health:clear(Name),
     Res.
 
--doc "嵌进宿主自己的监督树。".
+-doc "嵌进宿主自己的监督树。选项不合法时抛 `{bad_option, Key, Value}`。".
 -spec child_spec(atom(), opts()) -> supervisor:child_spec().
 child_spec(Name, Opts) ->
     {Transport, TransOpts, ProtoOpts} = listener_args(Name, Opts),
@@ -105,7 +109,6 @@ start_listener(Name, ProtoOpts, {M, F, A}) ->
     Res = apply(M, F, A),
     _ = element(1, Res) =:= ok andalso health_init(Name, ProtoOpts),
     _ = element(1, Res) =:= ok andalso conn_age_init(Name, ProtoOpts),
-    _ = element(1, Res) =:= ok andalso reflection_init(Name, ProtoOpts),
     Res.
 
 %% 连接年龄上限（§12）：每个 server 一个进程，定期扫描连接、到期发 GOAWAY
@@ -119,18 +122,9 @@ conn_age_init(Name, #{beamai_grpc_server := Config}) ->
                     logger:error("beamai_grpc_server: cannot start connection age monitor: ~0tp", [Why])
             end;
         _ ->
-            ok
-    end;
-conn_age_init(_Name, _) -> ok.
-
-%% reflection 的依赖返回方式（all / none），按 server 记在 persistent_term 里
-reflection_init(Name, #{beamai_grpc_server := #{reflection := #{deps := Mode}}}) ->
-    bgs_reflection:set_deps_mode(Name, Mode);
-reflection_init(_Name, _) -> ok.
-
-reflection_clear(Name) ->
-    _ = persistent_term:erase({bgs_reflection, deps, Name}),
-    ok.
+            %% 没配（例如 child_spec 换了选项重启）：停掉上一次留下的
+            bgs_conn_age:stop(Name)
+    end.
 
 health_init(Name, #{beamai_grpc_server := #{health := true, services := Svcs}}) ->
     beamai_grpc_health:init_server(Name, Svcs);
@@ -151,6 +145,7 @@ port(Name) -> ranch:get_port(ref(Name)).
 ref(Name) -> {beamai_grpc_server, Name}.
 
 listener_args(Name, Opts) ->
+    ok = validate(Opts),
     Transport = maps:get(transport, Opts, tcp),
     Health = maps:get(health, Opts, false),
     Reflection = maps:get(reflection, Opts, false),
@@ -190,9 +185,37 @@ listener_args(Name, Opts) ->
                     max_received_frame_rate => {100000, 1000},
                     max_reset_stream_rate => {200, 1000},
                     max_cancel_stream_rate => {1000, 1000},
-                    goaway_complete_timeout => Shutdown},
+                    %% 优雅关闭（停机、连接年龄到期）时等流结束的上限。配了连接年龄时取它的宽限期
+                    %% （infinity 就是不限）；停机仍受 ranch 的 shutdown（= shutdown_timeout）约束
+                    goaway_complete_timeout => goaway_timeout(Opts, Shutdown)},
                   maps:get(http2_opts, Opts, #{})),
     {Transport, TransOpts, ProtoOpts#{beamai_grpc_server => Config}}.
+
+goaway_timeout(Opts, Shutdown) ->
+    case {maps:get(max_connection_age, Opts, infinity), maps:get(max_connection_age_grace, Opts, infinity)} of
+        {infinity, _} -> Shutdown;
+        {_, infinity} -> infinity;
+        {_, Grace} -> max(Shutdown, Grace)
+    end.
+
+%% 几个容易写错、写错了要到运行时才暴露的选项，启动时就检查
+validate(Opts) ->
+    Checks = [{max_connection_age, fun(V) -> V =:= infinity orelse (is_integer(V) andalso V > 0) end},
+              {max_connection_age_grace, fun(V) -> V =:= infinity orelse (is_integer(V) andalso V >= 0) end},
+              {reflection, fun(V) -> is_boolean(V) orelse
+                                         (is_map(V) andalso lists:member(maps:get(deps, V, all), [all, none])
+                                          andalso maps:size(maps:without([deps], V)) =:= 0) end},
+              {grpc_web, fun(V) -> is_boolean(V) orelse
+                                       (is_map(V) andalso is_binary(maps:get(cors, V, <<>>))
+                                        andalso maps:size(maps:without([cors], V)) =:= 0) end},
+              {max_recv_window, fun(V) -> is_integer(V) andalso V > 0 end},
+              {max_pending, fun(V) -> is_integer(V) andalso V > 0 end}],
+    lists:foreach(fun({K, Ok}) ->
+                          case maps:find(K, Opts) of
+                              {ok, V} -> Ok(V) orelse error({bad_option, K, V});
+                              error -> ok
+                          end
+                  end, Checks).
 
 %% grpc-web 打开时也监听 HTTP/1.1（浏览器）；原生 gRPC 仍然只走 HTTP/2
 protocols(false) -> [http2];

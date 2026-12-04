@@ -17,15 +17,16 @@ beamai_protoc [选项] FILE.proto...
 
 诊断按 protoc 的格式写到 stderr；有错退出码 1，参数错误 2。
 
-同一 escript 也是 `protoc-gen-beamai`：`--plugin=protoc-gen-beamai=<这个 escript>` 时读 stdin 的
-`CodeGeneratorRequest`、写 stdout 的 `CodeGeneratorResponse`。
+同一 escript 也是 protoc 插件 `protoc-gen-beamai`：以 `protoc-gen-beamai` 的名字运行（软链，
+`rebar3 escriptize` 会建好 `_build/default/bin/protoc-gen-beamai`）、设环境变量
+`BEAMAI_PROTOC_PLUGIN=1`、或只给一个参数 `--plugin` 时，读 stdin 的 `CodeGeneratorRequest`、
+写 stdout 的 `CodeGeneratorResponse`。
 
 由 `rebar3 escriptize` 打成 escript（`_build/default/bin/beamai_protoc`）。escript 里内置的
 .proto 在归档里，启动时解到 `$XDG_CACHE_HOME/beamai_protoc/<版本>/proto` 再用。
 """.
 
 -export([main/1, run/1]).
--include_lib("kernel/include/file.hrl").
 
 -doc "escript 入口。".
 -spec main([string()]) -> no_return().
@@ -36,19 +37,17 @@ main(Args) ->
         false -> erlang:halt(run(Args))
     end.
 
-%% 插件模式：protoc 用 --plugin=protoc-gen-beamai=<这个 escript> 调用它（不带参数），
-%% 请求从 stdin 的管道来。兼容按惯例软链成 protoc-gen-beamai；显式给 --plugin 也行
+%% 插件模式要显式进入（protoc 调插件不带参数，也不设特别的环境）：
+%% - 按 protoc 的惯例以 `protoc-gen-beamai` 的名字运行（软链 / 拷贝；`rebar3 escriptize` 会在
+%%   `_build/default/bin/` 建好这个软链）；
+%% - 环境变量 `BEAMAI_PROTOC_PLUGIN=1`；
+%% - 唯一的参数 `--plugin`（给包装脚本用）。
+%% 不按 stdin 是不是管道猜：没有参数、stdin 是管道时照常报 "Missing input file."。
 plugin_mode([]) ->
-    filename:basename(escript:script_name()) =:= "protoc-gen-beamai" orelse stdin_is_pipe();
+    filename:rootname(filename:basename(escript:script_name())) =:= "protoc-gen-beamai"
+        orelse lists:member(os:getenv("BEAMAI_PROTOC_PLUGIN"), ["1", "true"]);
 plugin_mode(["--plugin"]) -> true;
 plugin_mode(_) -> false.
-
-stdin_is_pipe() ->
-    case file:read_file_info("/dev/stdin") of
-        {ok, #file_info{type = device}} -> false; %% 终端 / /dev/null
-        {ok, _} -> true; %% protoc 的请求是管道 / 重定向
-        {error, _} -> false
-    end.
 
 -doc "执行一次，返回退出码（测试用）。".
 -spec run([string()]) -> 0 | 1 | 2.

@@ -10,13 +10,19 @@ grpc-web 服务端支持（PROTOCOL-WEB.md）。
 - trailers 不走 HTTP/2 trailers，而是作为响应体的最后一个帧（首字节最高位为 1），
   帧内容是 HTTP/1 头块（`key: value\r\n`，小写名）。
 
-请求体的帧格式与 gRPC 一样（1 字节标志 + 4 字节长度 + 消息）。text 模式下整个 body 做
-base64：服务端按 3 字节一组增量编码，最后一段用 `encode_finish/1` 补 padding；
-请求方向按 4 个字符一组增量解码，容忍分组落在两个 TCP 段之间。
+请求体的帧格式与 gRPC 一样（1 字节标志 + 4 字节长度 + 消息）。text 模式下 body 做 base64：
+
+- 响应方向每个帧单独编码、各自补 padding（PROTOCOL-WEB.md 允许，Envoy 也这样做），每条消息发出去
+  就能被浏览器解开，不会有字节留到下一帧；
+- 请求方向按 4 个字符一组增量解码，容忍分组落在两个 TCP 段之间、中间夹着 padding；不合法的
+  base64 返回错误（调用以 `internal` 结束），不让流处理器崩溃。
+
+HTTP/1.1 上浏览器会带一些与调用无关的头（`origin`、`referer`、`accept*`、`sec-fetch-*` 等），
+`request_headers/2` 把它们去掉，不进 metadata，也不算进请求头大小上限。
 """.
 
 -export([content_type/1, response_headers/2, request_headers/2, trailer_frame/1,
-         encode/2, encode_finish/1, decode/2, decode_finish/1, cors_headers/1]).
+         encode_text/1, decode/2, decode_finish/1, cors_headers/1, cors_headers/2]).
 
 -export_type([info/0]).
 
@@ -54,12 +60,21 @@ response_headers(#{subtype := Sub, mode := Mode}, Enc) ->
 
 -doc """
 把请求头里的 content-type 换成原生 gRPC 的写法，好让 `bg_headers:parse_request/2` 照常解析
-（其余头不变，metadata 里不会出现 content-type）。
+（metadata 里不会出现 content-type）；去掉浏览器 / HTTP/1.1 传输层的头。
 """.
 -spec request_headers([{binary(), binary()}], binary()) -> [{binary(), binary()}].
 request_headers(Hs, Sub) ->
-    lists:keyreplace(<<"content-type">>, 1, Hs,
+    Kept = [H || {K, _} = H <- Hs, not transport_header(K)],
+    lists:keyreplace(<<"content-type">>, 1, Kept,
                      {<<"content-type">>, bg_headers:content_type(Sub)}).
+
+transport_header(<<"sec-", _/binary>>) -> true;
+transport_header(K) ->
+    lists:member(K, [<<"host">>, <<"connection">>, <<"keep-alive">>, <<"content-length">>,
+                     <<"transfer-encoding">>, <<"upgrade">>, <<"accept">>, <<"accept-encoding">>,
+                     <<"accept-language">>, <<"origin">>, <<"referer">>, <<"pragma">>,
+                     <<"cache-control">>, <<"x-grpc-web">>, <<"dnt">>]).
+
 
 -doc """
 trailers 帧：首字节 `0x80`（未压缩的 trailers），后面是长度与 HTTP/1 头块
@@ -74,32 +89,27 @@ trailer_frame(Trailers) ->
 %%--------------------------------------------------------------------
 %% text 模式：base64
 
--doc "把一段字节编成 base64（增量；不足 3 字节的尾巴留在状态里）.".
--spec encode(binary(), map()) -> {binary(), map()}.
-encode(Data, #{buf := Buf} = St) ->
-    All = <<Buf/binary, Data/binary>>,
-    N = byte_size(All) - byte_size(All) rem 3,
-    <<Out:N/binary, Rest/binary>> = All,
-    {base64:encode(Out), St#{buf => Rest}}.
+-doc "一个帧编成 base64（自带 padding，可以单独解开）。".
+-spec encode_text(iodata()) -> binary().
+encode_text(Frame) -> base64:encode(iolist_to_binary(Frame)).
 
--doc "text 模式的 body 结束时把不足 3 字节的尾巴用 `=` 补齐并输出。".
--spec encode_finish(map()) -> binary().
-encode_finish(#{buf := <<>>}) -> <<>>;
-encode_finish(#{buf := Buf}) -> base64:encode(Buf).
-
--doc "解码一段 base64 文本（增量；解不出来的整组丢掉前面的，留在状态里等下一段）.".
--spec decode(binary(), map()) -> {binary(), map()}.
+-doc "解码一段 base64 文本（增量；不满 4 个字符的零头留在状态里等下一段）。".
+-spec decode(binary(), map()) -> {ok, binary(), map()} | {error, bad_base64}.
 decode(Text, #{buf := Buf} = St) ->
     Bin = <<Buf/binary, (strip_ws(Text))/binary>>,
-    {Out, Rest} = take_groups(Bin, <<>>),
-    {Out, St#{buf => Rest}}.
+    try take_groups(Bin, <<>>) of
+        {Out, Rest} -> {ok, Out, St#{buf => Rest}}
+    catch
+        error:_ -> {error, bad_base64}
+    end.
 
--doc "请求体收完时把剩下的零头解出来（正常情况下为空）.".
--spec decode_finish(map()) -> binary().
+-doc "请求体收完时把剩下的零头解出来（正常情况下为空）。".
+-spec decode_finish(map()) -> {ok, binary()} | {error, bad_base64}.
+decode_finish(#{buf := <<>>}) -> {ok, <<>>};
+decode_finish(#{buf := Buf}) when byte_size(Buf) rem 4 =:= 1 -> {error, bad_base64};
 decode_finish(#{buf := Buf}) ->
-    case Buf of
-        <<>> -> <<>>;
-        _ -> base64:decode(pad(Buf))
+    try {ok, base64:decode(pad(Buf))}
+    catch error:_ -> {error, bad_base64}
     end.
 
 %% 4 个字符一组；剩下的留在状态里
@@ -121,13 +131,24 @@ pad(Bin) ->
 %%--------------------------------------------------------------------
 %% CORS（浏览器用，见 grpc-web 的 browser-features.md）
 
--doc "CORS 响应头；`Origin` 是 `access-control-allow-origin` 的取值.".
+-doc "CORS 响应头（普通响应用）；`Origin` 是 `access-control-allow-origin` 的取值。".
 -spec cors_headers(binary()) -> [{binary(), binary()}].
 cors_headers(Origin) ->
     [{<<"access-control-allow-origin">>, Origin},
      {<<"access-control-expose-headers">>,
-      <<"grpc-status,grpc-message,grpc-status-details-bin">>},
-     {<<"access-control-allow-headers">>,
-      <<"content-type,x-grpc-web,x-user-agent,grpc-timeout,authorization">>},
-     {<<"access-control-allow-methods">>, <<"POST,OPTIONS">>},
-     {<<"access-control-max-age">>, <<"86400">>}].
+      <<"grpc-status,grpc-message,grpc-status-details-bin,grpc-encoding,grpc-accept-encoding">>}].
+
+-doc """
+预检（OPTIONS）的 CORS 响应头。`RequestHeaders` 是请求的 `access-control-request-headers`：给了就原样
+允许（自定义 metadata 也能过预检），没给用缺省列表。
+""".
+-spec cors_headers(binary(), binary() | undefined) -> [{binary(), binary()}].
+cors_headers(Origin, RequestHeaders) ->
+    Allow = case RequestHeaders of
+                undefined -> <<"content-type,x-grpc-web,x-user-agent,grpc-timeout,authorization">>;
+                _ -> RequestHeaders
+            end,
+    cors_headers(Origin)
+        ++ [{<<"access-control-allow-headers">>, Allow},
+            {<<"access-control-allow-methods">>, <<"POST,OPTIONS">>},
+            {<<"access-control-max-age">>, <<"86400">>}].

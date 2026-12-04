@@ -12,7 +12,11 @@
 - `max_connection_age_grace` 到期连接还没退出就 `exit(Pid, kill)`。
 
 扫描间隔是年龄的 1/10（最少 1 s），所以到期时刻的精度就是扫描间隔；宽限期用定时器精确到
-毫秒。监听停了（`beamai_grpc_server:stop/1` 或监听被监督树重启）这个进程自己退出。
+毫秒。宽限期之外 cowboy 还有 `goaway_complete_timeout`，`beamai_grpc_server` 把它设成宽限期
+（`infinity` 即不限），两边一致。
+
+`beamai_grpc_server:stop/1` 停掉这个进程；监听被 ranch 的监督树重启时，这个进程看到监听暂时不在，
+每 500 ms 再看一次，连续 5 s 不在才退出（重启后接着扫，年龄从重新看到连接时算起）。
 """.
 
 -behaviour(gen_server).
@@ -23,6 +27,9 @@
 %% sys:terminate 的等待上限：cowboy 的 system_terminate 不会回复 sys 请求（它直接进入关闭
 %% 流程），所以这里只能等超时；超时后我们自己看进程还在不在。
 -define(SYS_TIMEOUT, 1000).
+%% 监听不在时重看的间隔、最多等多久
+-define(GONE_RETRY, 500).
+-define(GONE_LIMIT, 5000).
 
 %%--------------------------------------------------------------------
 %% API
@@ -79,7 +86,7 @@ reg_name(Name) ->
 init({Name, Age, Grace}) ->
     Interval = max(1000, Age div 10),
     {ok, schedule(#{name => Name, age => Age, grace => Grace, interval => Interval,
-                    conns => #{}, tref => undefined})}.
+                    conns => #{}, tref => undefined, gone_since => undefined})}.
 
 handle_call(age, _From, State) -> {reply, maps:get(age, State), State};
 handle_call(grace, _From, State) -> {reply, maps:get(grace, State), State};
@@ -89,8 +96,16 @@ handle_cast(_Msg, State) -> {noreply, State}.
 
 handle_info(scan, State) ->
     case scan_connections(State) of
-        {ok, Conns} -> {noreply, schedule(State#{conns => Conns})};
-        {error, _} -> {stop, normal, State}  %% 监听没了
+        {ok, Conns} ->
+            {noreply, schedule(State#{conns => Conns, gone_since => undefined})};
+        {error, _} ->
+            %% 监听不在：可能正被监督树重启，等一会儿再看；一直不在就退出
+            Now = erlang:monotonic_time(millisecond),
+            case maps:get(gone_since, State) of
+                undefined -> {noreply, schedule(State#{gone_since => Now}, ?GONE_RETRY)};
+                Since when Now - Since < ?GONE_LIMIT -> {noreply, schedule(State, ?GONE_RETRY)};
+                _ -> {stop, normal, State}
+            end
     end;
 handle_info({grace, Pid}, State) ->
     %% 宽限期到了：连接还没退出就杀掉
@@ -168,12 +183,14 @@ close_worker(Pid) ->
 
 %%--------------------------------------------------------------------
 
-schedule(State) ->
+schedule(State) -> schedule(State, maps:get(interval, State)).
+
+schedule(State, Ms) ->
     case maps:get(tref, State, undefined) of
         undefined -> ok;
         TRef -> _ = erlang:cancel_timer(TRef)
     end,
-    State#{tref => erlang:send_after(maps:get(interval, State), self(), scan)}.
+    State#{tref => erlang:send_after(Ms, self(), scan)}.
 
 %% 监听没了（停机、被监督树重启）时 ranch:procs/2 会抛异常
 connection_pids(Name) ->

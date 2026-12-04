@@ -21,7 +21,8 @@ service Echo {
 -define(T, 'bgweb.Msg').
 
 all() -> [unary, unary_text, server_stream, error_status, unimplemented_method,
-          http1_native_rejected, cors_headers, cors_preflight, content_type_echo].
+          http1_native_rejected, cors_headers, cors_preflight, content_type_echo,
+          text_error_status, text_server_stream, text_bad_base64, cors_on_reject, cors_preflight_echo].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([cowboy, gun, telemetry, inets]),
@@ -54,6 +55,8 @@ end_per_testcase(Case, _Config) ->
 
 opts(cors_headers) -> #{grpc_web => #{cors => <<"http://example.com">>}};
 opts(cors_preflight) -> #{grpc_web => #{cors => <<"http://example.com">>}};
+opts(cors_on_reject) -> #{grpc_web => #{cors => <<"http://example.com">>}};
+opts(cors_preflight_echo) -> #{grpc_web => #{cors => <<"http://example.com">>}};
 opts(_) -> #{}.
 
 %%--------------------------------------------------------------------
@@ -133,6 +136,55 @@ content_type_echo(Config) ->
                             frame(encode(#{text => <<"hi">>}))),
     [{data, _}, {trailers, Ts}] = frames(Body),
     ?assertEqual(<<"0">>, maps:get(<<"grpc-status">>, Ts)).
+
+%% text 模式的 Trailers-Only：状态帧完整（以前最后 1–2 字节丢了）
+text_error_status(Config) ->
+    Port = ?config(port, Config),
+    {200, Hs, Body} = post(Port, "/bgweb.Echo/Unary", <<"application/grpc-web-text">>,
+                           base64:encode(frame(encode(#{text => <<"error">>})))),
+    Bin = base64:decode(Body),
+    ?assertEqual(integer_to_binary(byte_size(Body)), header(<<"content-length">>, Hs)),
+    [{trailers, Ts}] = frames(Bin),
+    ?assertEqual(<<"3">>, maps:get(<<"grpc-status">>, Ts)).
+
+%% text 模式的流：每帧单独编码（各自 padding），整个 body 就是逐帧编码的拼接
+text_server_stream(Config) ->
+    Port = ?config(port, Config),
+    {200, _Hs, Body} = post(Port, "/bgweb.Echo/ServerStream", <<"application/grpc-web-text">>,
+                            base64:encode(frame(encode(#{n => 3})))),
+    {ok, Bin, St} = bgs_web:decode(Body, #{buf => <<>>}),
+    {ok, <<>>} = bgs_web:decode_finish(St),
+    Frames = frames(Bin),
+    ?assertEqual(4, length(Frames)),
+    Raw = [case F of {data, D} -> frame(D); {trailers, _} -> undefined end || F <- Frames],
+    Expected = iolist_to_binary([base64:encode(R) || R <- lists:droplast(Raw)]),
+    ?assertEqual(Expected, binary:part(Body, 0, byte_size(Expected))).
+
+%% 不合法的 base64：以 internal 结束，不让流处理器崩
+text_bad_base64(Config) ->
+    Port = ?config(port, Config),
+    {200, _Hs, Body} = post(Port, "/bgweb.Echo/Unary", <<"application/grpc-web-text">>, <<"!!!!">>),
+    [{trailers, Ts}] = frames(base64:decode(Body)),
+    ?assertEqual(<<"13">>, maps:get(<<"grpc-status">>, Ts)).
+
+%% 在 init 里就拒绝的请求也带 CORS 头（否则浏览器只看到网络错误）
+cors_on_reject(Config) ->
+    Port = ?config(port, Config),
+    {200, Hs, Body} = post(Port, "/bgweb.Echo/Nope", <<"application/grpc-web+proto">>, frame(encode(#{}))),
+    ?assertEqual(<<"http://example.com">>, header(<<"access-control-allow-origin">>, Hs)),
+    [{trailers, Ts}] = frames(Body),
+    ?assertEqual(<<"12">>, maps:get(<<"grpc-status">>, Ts)),
+    {415, Hs2, _} = post(Port, "/bgweb.Echo/Unary", <<"text/plain">>, <<>>),
+    ?assertEqual(<<"http://example.com">>, header(<<"access-control-allow-origin">>, Hs2)).
+
+%% 预检：请求的头原样允许（自定义 metadata 也能过）
+cors_preflight_echo(Config) ->
+    Port = ?config(port, Config),
+    Url = "http://127.0.0.1:" ++ integer_to_list(Port) ++ "/bgweb.Echo/Unary",
+    {ok, {{_, 204, _}, Hs, _}} =
+        httpc:request(options, {Url, [{"access-control-request-headers", "x-grpc-web,custom-header-1"}]}, [], []),
+    {204, M, _} = response(204, Hs, []),
+    ?assertEqual(<<"x-grpc-web,custom-header-1">>, header(<<"access-control-allow-headers">>, M)).
 
 %%--------------------------------------------------------------------
 %% 工具

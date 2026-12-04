@@ -12,7 +12,8 @@ RST_STREAM、Trailers-Only、不回 PING 等（`bgc_conn_SUITE`）。
 - `{rst, Reason}`；`{goaway, LastStreamId, Code, Debug}`（之后 300 ms 关连接）；`noreply`。
 
 每个请求、每个 PING 都给 Owner 发 `{fake, request, Map}` / `{fake, ping, ConnN}`。
-`Opts`：`ack_pings`（缺省 true）、`on_ping => fun(ConnN, PingCount) -> [动作]`。
+`Opts`：`ack_pings`（缺省 true）、`on_ping => fun(ConnN, PingCount) -> [动作]`、`early`（缺省 false；
+true 时收到请求头就调用 Script，不等 END_STREAM，`body` 为空）。
 """.
 -export([start/3, stop/1, port/1]).
 
@@ -74,28 +75,28 @@ frame({ping, Opaque}, #{sock := Sock, owner := O, conn := N, opts := Opts, pings
         undefined -> S#{pings := P};
         F -> actions(F(N, P), 0, S#{pings := P})
     end;
-frame(Headers, #{dec := D0, streams := Ss} = S) when element(1, Headers) =:= headers ->
+frame(Headers, #{dec := D0, streams := Ss, opts := Opts} = S) when element(1, Headers) =:= headers ->
     Id = element(2, Headers),
     IsFin = element(3, Headers),
     Block = element(tuple_size(Headers), Headers),
     {Hs, D} = cow_hpack:decode(Block, D0),
     S1 = S#{dec := D, streams := Ss#{Id => #{headers => Hs, body => <<>>}}},
-    case IsFin of
-        fin -> request(Id, S1);
-        nofin -> S1
+    case IsFin =:= fin orelse maps:get(early, Opts, false) of
+        true -> request(Id, S1);
+        false -> S1
     end;
 frame({data, Id, IsFin, Data, _Size}, S) ->
     frame({data, Id, IsFin, Data}, S);
-frame({data, Id, IsFin, Data}, #{streams := Ss, sock := Sock} = S) ->
+frame({data, Id, IsFin, Data}, #{streams := Ss, sock := Sock, opts := Opts} = S) ->
     case Ss of
         #{Id := St = #{body := B}} ->
             _ = byte_size(Data) > 0 andalso
                 gen_tcp:send(Sock, [cow_http2:window_update(byte_size(Data)),
                                     cow_http2:window_update(Id, byte_size(Data))]) =:= ok,
             S1 = S#{streams := Ss#{Id := St#{body := <<B/binary, Data/binary>>}}},
-            case IsFin of
-                fin -> request(Id, S1);
-                nofin -> S1
+            case IsFin =:= fin andalso not maps:get(early, Opts, false) of
+                true -> request(Id, S1);
+                false -> S1
             end;
         _ -> S
     end;

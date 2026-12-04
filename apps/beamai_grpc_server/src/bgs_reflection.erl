@@ -11,7 +11,7 @@ grpc/doc/server-reflection.md）。服务端选项 `reflection => true` 时两�
 - 找不到时回 `error_response`（`NOT_FOUND`），流不结束。
 """.
 
--export([server_reflection_info/1, set_deps_mode/2]).
+-export([server_reflection_info/1]).
 
 -doc false.
 server_reflection_info(Stream) ->
@@ -19,15 +19,14 @@ server_reflection_info(Stream) ->
     Mode = deps_mode(bgs_ctx:server(Ctx)),
     loop(Stream, bgs_ctx:services(Ctx), Mode, #{}).
 
--doc "设某个 server 的依赖返回方式（`all` 发整条依赖链，`none` 只发请求的文件）。".
--spec set_deps_mode(term(), all | none) -> ok.
-set_deps_mode(Server, Mode) ->
-    persistent_term:put({?MODULE, deps, Server}, Mode).
-
--doc "某个 server 的依赖返回方式（缺省 `all`）。".
--spec deps_mode(term()) -> all | none.
+%% 依赖返回方式（缺省 `all`）：取自这个 server 监听的协议选项，随监听一起起停，不会在重启后残留
 deps_mode(Server) ->
-    persistent_term:get({?MODULE, deps, Server}, all).
+    try ranch:get_protocol_options({beamai_grpc_server, Server}) of
+        #{beamai_grpc_server := #{reflection := #{deps := Mode}}} -> Mode;
+        _ -> all
+    catch
+        _:_ -> all
+    end.
 
 loop(Stream, Services, Mode, Sent) ->
     case bgs_stream_ref:recv(Stream) of

@@ -281,9 +281,16 @@ FileDescriptorProtoMap 的形状与 gpb（maps + strings_as_binaries + preserve_
 
 `{msg_format, records | native_records}` 只改变公共 API 的消息表示：record 定义在公共 API
 边界转换（`'$to_map'/2` / `'$from_map'/2`），内部 `'$encode' / '$decode' / '$merge' / '$verify'`
-和 JSON 运行时继续用 map。跨模块消息字段假定对端使用相同的 `msg_format`；自举 WKT 模块固定用
-map。`native_records` 是 Erlang 实验语法（`-record #Name{}`、`-export_record` /
-`-import_record`），需要支持该语法的 OTP。
+和 JSON 运行时继续用 map（`bpb_json` 拿到 `decode_msg` 返回的 record 时先用 `'$to_map'/2` 转回 map）。
+跨模块消息字段假定对端使用相同的 `msg_format`；自举模块（`bpc_gen_erl:bootstrapped_modules/0`，由
+自举文件表算出）固定用 map。record 字段：显式存在性未设置为 `undefined`，隐式存在性为零值，
+repeated 为 `[]`，map 为 `#{}`，另有 `'$unknown' = <<>>`（有扩展范围时再加 `'$extensions' = #{}`）；
+转成 map 时 `undefined`、空的 `'$unknown'` / `'$extensions'` 不出现。`'$to_map'/2` 是宽松的：类型不对的
+值原样留下，由 map 版的 `'$encode'` / `'$verify'` 报错（`verify_msg` 照样返回带路径的 `{error, ...}`）。
+record 一律用 `#Name{...}` 模式匹配，不用 `element/2`。
+`native_records` 是 Erlang 实验语法（`-record #Name{}`、`-export_record` / `-import_record`）：
+OTP 28 的解析器不认识 `-record #Name{}`，这些 form 按 token 拼回文本（token 间补空格）放在 `-module`
+之后；整个功能是实验性的，还没有在实现了 EEP 79 的 OTP 上编译验证过。
 
 字段名原子用 `.proto` 原名，不做大小写转换。
 
@@ -372,18 +379,26 @@ Output :: #{proto := Path, erl := Path, hrl := Path, module := atom(), deps := [
 - 命令行：`rebar3 escriptize` 构建出 escript `beamai_protoc`（`beamai_protoc_cli`），参数风格向 protoc 靠拢：`-I` / `--proto_path`、`--erl_out`、`--hrl_out`、`--grpc_out=server,client`、`--descriptor_set_out`、`--module_name_prefix` / `--module_name_suffix` / `--module_name`、`--oneof`、`--msg_format=maps|records|native_records`、`--no_json`、`--no_unknown`、`--experimental_editions`、`--fatal_warnings`。诊断按 protoc 格式写 stderr，有错退出码 1，参数错误 2。内置 .proto 随归档分发，启动时解到用户缓存目录。
 - API 另有选项 `grpc`（生成桩，见 rebar3-plugin.md §5）、`code => false`（只写 descriptor）；输出里的 `imports` 是传递 import 的磁盘路径（插件做增量用）。
 - protoc 插件：escript 同时是 `protoc-gen-beamai`。protoc 把请求写到 stdin，插件把响应写回 stdout；实现见
-  `bpc_plugin`。
+  `bpc_plugin`。protoc 调插件不带参数，所以插件模式要显式进入：按 protoc 惯例以 `protoc-gen-beamai`
+  的名字运行（`rebar3 escriptize` 的 post_hook 建软链 `_build/default/bin/protoc-gen-beamai`），或设环境变量
+  `BEAMAI_PROTOC_PLUGIN=1`，或只给一个参数 `--plugin`。不按 stdin 是不是管道猜：没有参数时照常报
+  "Missing input file."（退出码 2）。
 
 ```sh
 rebar3 escriptize
-protoc -I proto --plugin=protoc-gen-beamai=_build/default/bin/beamai_protoc \
+protoc -I proto --plugin=protoc-gen-beamai=_build/default/bin/protoc-gen-beamai \
   --beamai_out=grpc=both,no_json:src proto/helloworld.proto
 ```
 
 - 请求里的 `FileDescriptorProto` 直接当 IR 用（`bpc_ir` 与 descriptor 形状相同）；不再走解析、链接、选项解释。
   FeatureSet 缺省值仍由 `bpc_features` 按内置 descriptor.proto 现场算，所以产物与直接编译保持一致。
 - `--beamai_out=<插件参数>:<输出目录>`，参数用逗号分隔：`module_name_prefix` / `module_name_suffix` /
-  `module_name`、`oneof`、`msg_format`、`grpc=server|client|both`、`no_json`、`no_unknown`。
+  `module_name`、`oneof`、`msg_format`、`grpc=server|client|both`（`grpc=server,client` 也行：紧跟 grpc 的
+  裸 `server` / `client` 并进 grpc）、`no_json`、`no_unknown`。
+- 响应总带 `supported_features = FEATURE_PROTO3_OPTIONAL | FEATURE_SUPPORTS_EDITIONS`、
+  `minimum_edition = EDITION_PROTO2`、`maximum_edition = EDITION_2026`（与直接编译的支持窗口一致）；
+  不声明的话 protoc 直接拒绝含 proto3 optional 的文件和所有 editions 文件。用户错误（未知参数等）放进
+  `error` 字段。
 - 限制：editions 的自定义 FeatureSet 扩展不解析。真实 protoc 验收：`scripts/check-plugin.sh`。
 
 ## 10. 风险与未决
