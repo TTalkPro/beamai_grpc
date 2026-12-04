@@ -30,13 +30,13 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 
 ## 性能
 
-- [ ] **连接进程开销**：单连接小消息 unary 落后 grpcbox 约 1/3，连接进程占约九成 reductions。
+- [ ] **连接进程开销**：单连接小消息 unary 落后 grpcbox 约 10%（最初测得约 1/3），连接进程占约九成 reductions。
   （[bench-grpc.md](designs/bench-grpc.md)）
   - [x] 本仓可改（约 3%）：固定响应头预先编码、metadata 校验与 cowlib 去重；`bg_codec:lookup/1`、
     `parse_content_type` 对常见 content-type 走快速路径（省掉 `string:lowercase`）。
     → 已做：常见 content-type / subtype 的快速路径、`grpc-accept-encoding` 缓存在 persistent_term、
     服务端固定响应头每个流只算一次、收请求头时先判保留键再判键是否合法。
-    待重测（`test/bench/run.sh`）确认收益。
+    已重测（designs/bench-grpc.md 第三次运行）：单连接空消息 unary 落后 grpcbox 9%（之前 13%），收益在噪声范围内。
   - [ ] 要改上游：每个 RPC 4 次 socket 写的合并（cowboy）、hpack 动态表用列表查找、每次发送遍历全部流算连接缓冲（cowlib）。
 - [x] 基准补一组 grpcbox 调大 `initial_window_size` 后的 256 KiB 数据（现在它的 interop 配置固定 64 KiB，对它不完全公平）。
   → 已做：`test/bench/run.sh` 加了 `grpcbox_bigwin` 对照（窗口 1 MiB），实测 **rps 没变**（575 → 537），
