@@ -4,7 +4,7 @@
 """.
 
 -export([encode/2, encode/3, decode/2, decode/3, merge/3, verify/2, module_for/1]).
--export([to_json/2, to_json/3, from_json/2, from_json/3]).
+-export([to_json/2, to_json/3, from_json/2, from_json/3, to_text/2, to_text/3, from_text/2, from_text/3]).
 
 -doc "编码；返回 `{ok, iodata()}` 或 `{error, Reason}`。".
 -spec encode(map(), atom()) -> {ok, iodata()} | {error, term()}.
@@ -66,6 +66,32 @@ from_json(Json, Name, Opts) ->
     with_module(Name, fun(Mod) ->
                               try {ok, Mod:from_json(bpb_json:decode(Json), Name, Opts)}
                               catch error:{protobuf_json, R, C} -> {error, {R, C}}
+                              end
+                      end).
+
+-doc "消息 → 文本格式（选项见 `bpb_text`）。".
+-spec to_text(map(), atom()) -> {ok, binary()} | {error, term()}.
+to_text(Msg, Name) -> to_text(Msg, Name, []).
+
+-doc "同 `to_text/2`，带选项（`single_line`、`print_unknown`）。".
+-spec to_text(map(), atom(), list() | map()) -> {ok, binary()} | {error, term()}.
+to_text(Msg, Name, Opts) ->
+    with_module(Name, fun(Mod) ->
+                              try {ok, iolist_to_binary(Mod:to_text(Msg, Name, Opts))}
+                              catch error:{protobuf_text, R, C} -> {error, {R, C}}
+                              end
+                      end).
+
+-doc "文本格式 → 消息。".
+-spec from_text(iodata(), atom()) -> {ok, map()} | {error, term()}.
+from_text(Text, Name) -> from_text(Text, Name, []).
+
+-doc "同 `from_text/2`，带选项（目前没有解析选项）。".
+-spec from_text(iodata(), atom(), list() | map()) -> {ok, map()} | {error, term()}.
+from_text(Text, Name, Opts) ->
+    with_module(Name, fun(Mod) ->
+                              try {ok, Mod:from_text(Text, Name, Opts)}
+                              catch error:{protobuf_text, R, C} -> {error, {R, C}}
                               end
                       end).
 

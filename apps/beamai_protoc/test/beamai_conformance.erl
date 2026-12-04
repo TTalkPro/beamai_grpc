@@ -7,7 +7,7 @@ protobuf conformance 的被测程序（M5-04）。由 `scripts/conformance.sh ru
 2. runner 启动 `Out`，进程跑 `main/0`：从 stdin 读一条条
    `<4 字节小端长度><ConformanceRequest>`，回 `<长度><ConformanceResponse>`。
 
-text format、JSPB 回 `skipped`（不在范围内）。
+JSPB 回 `skipped`（不在范围内）。
 """.
 
 -export([build/2, main/0]).
@@ -83,7 +83,7 @@ handle(Bin) ->
     try run(Req)
     catch
         throw:{skip, Why} -> {skipped, Why};
-        C:E:St -> {runtime_error, iolist_to_binary(io_lib:format("~p:~0p ~0p", [C, E, St]))}
+        C:E:St -> {runtime_error, unicode:characters_to_binary(io_lib:format("~tp:~0tp ~0tp", [C, E, St]))}
     end.
 
 run(#{message_type := TypeName, requested_output_format := Fmt} = Req) ->
@@ -92,10 +92,10 @@ run(#{message_type := TypeName, requested_output_format := Fmt} = Req) ->
               {ok, M} -> M;
               error -> throw({skip, <<"unknown type">>})
           end,
-    lists:member(Fmt, ['PROTOBUF', 'JSON']) orelse throw({skip, <<"output format">>}),
+    lists:member(Fmt, ['PROTOBUF', 'JSON', 'TEXT_FORMAT']) orelse throw({skip, <<"output format">>}),
     case parse(Mod, Type, Req) of
         {error, Why} -> {parse_error, Why};
-        {ok, Msg} -> serialize(Mod, Type, Msg, Fmt)
+        {ok, Msg} -> serialize(Mod, Type, Msg, Fmt, maps:get(print_unknown_fields, Req, false))
     end.
 
 parse(Mod, Type, #{payload := {protobuf_payload, B}}) ->
@@ -110,16 +110,24 @@ parse(Mod, Type, #{payload := {json_payload, J}} = Req) ->
     try {ok, Mod:from_json(bpb_json:decode(J), Type, Opts)}
     catch error:{protobuf_json, R, C} -> {error, reason(R, C)}
     end;
+parse(Mod, Type, #{payload := {text_payload, T}}) ->
+    try {ok, Mod:from_text(T, Type)}
+    catch error:{protobuf_text, R, C} -> {error, reason(R, C)}
+    end;
 parse(_Mod, _Type, _Req) ->
     throw({skip, <<"input format">>}).
 
-serialize(Mod, Type, Msg, 'PROTOBUF') ->
+serialize(Mod, Type, Msg, 'PROTOBUF', _PU) ->
     try {protobuf_payload, iolist_to_binary(Mod:encode_msg(Msg, Type))}
     catch error:{protobuf_encode, R, C} -> {serialize_error, reason(R, C)}
     end;
-serialize(Mod, Type, Msg, 'JSON') ->
+serialize(Mod, Type, Msg, 'JSON', _PU) ->
     try {json_payload, iolist_to_binary(bpb_json:encode(Mod:to_json(Msg, Type)))}
     catch error:{protobuf_json, R, C} -> {serialize_error, reason(R, C)}
+    end;
+serialize(Mod, Type, Msg, 'TEXT_FORMAT', PU) ->
+    try {text_payload, iolist_to_binary(Mod:to_text(Msg, Type, [{print_unknown, PU}]))}
+    catch error:{protobuf_text, R, C} -> {serialize_error, reason(R, C)}
     end.
 
-reason(R, C) -> iolist_to_binary(io_lib:format("~0p ~0p", [R, C])).
+reason(R, C) -> unicode:characters_to_binary(io_lib:format("~0tp ~0tp", [R, C])).

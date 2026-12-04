@@ -14,12 +14,12 @@ gpb 用 group 的类型名作键（`'Item'`），我们与 protoc 的 descriptor
 -include_lib("proper/include/proper.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
--export([roundtrip/1]).
+-export([roundtrip/1, text_roundtrip/1]).
 
 -define(FILES, [<<"interop_p3dep.proto">>, <<"interop_p2.proto">>, <<"interop_p3.proto">>]).
 -define(NUMTESTS, 300).
 
-all() -> [roundtrip].
+all() -> [roundtrip, text_roundtrip].
 
 init_per_suite(Config) ->
     Dir = interop_dir(),
@@ -28,6 +28,7 @@ init_per_suite(Config) ->
     Models = [begin
                   #{module := Mod, erl := Erl} = bpc_gen_erl:generate(F, Result, #{}),
                   load(Priv, Mod, Erl),
+                  ok = bpb_registry:register(Mod),
                   {ok, GMod, Code} = gpb_compile:file(
                                        filename:join(Dir, binary_to_list(F)),
                                        [binary, maps, strings_as_binaries, use_packages,
@@ -76,6 +77,34 @@ prop(Mod, GMod, Name, Index) ->
                     [_] -> true;
                     _ -> ct:pal("~p~nmsg ~p~nours/ours ~p~nours/gpb ~p~ngpb/ours ~p~ngpb/gpb ~p",
                                 [Name, Msg | Ds]),
+                         false
+                end
+            end).
+
+%% 文本格式往返：to_text 再 from_text 得到与二进制往返相同的消息（多行与单行两种输出）
+text_roundtrip(Config) ->
+    Models = ?config(models, Config),
+    Index = index(Models),
+    Bad = [{Name, R}
+           || {Mod, GMod, #{messages := Msgs}} <- Models,
+              #{name := Name, map_entry := false} <- Msgs,
+              lists:member(Name, GMod:get_msg_names()),
+              R <- [proper:quickcheck(text_prop(Mod, Name, Index),
+                                      [{numtests, ?NUMTESTS}, long_result, quiet])],
+              R =/= true],
+    [ct:pal("~p:~n~p", [N, R]) || {N, R} <- Bad],
+    ?assertEqual([], [N || {N, _} <- Bad]).
+
+text_prop(Mod, Name, Index) ->
+    ?FORALL(Msg, msg(Name, 3, Index),
+            begin
+                Canon = Mod:decode_msg(iolist_to_binary(Mod:encode_msg(Msg, Name)), Name),
+                T1 = iolist_to_binary(Mod:to_text(Canon, Name)),
+                T2 = iolist_to_binary(Mod:to_text(Canon, Name, [single_line])),
+                Back = [Mod:from_text(T, Name) || T <- [T1, T2]],
+                case lists:usort([Canon | Back]) of
+                    [_] -> true;
+                    _ -> ct:pal("~p~ncanon ~p~ntext ~ts~nback ~p", [Name, Canon, T1, Back]),
                          false
                 end
             end).

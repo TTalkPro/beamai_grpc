@@ -24,7 +24,11 @@
          to_json/2,
          to_json/3,
          from_json/2,
-         from_json/3]).
+         from_json/3,
+         to_text/2,
+         to_text/3,
+         from_text/2,
+         from_text/3]).
 
 -export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3, '$json'/1]).
 
@@ -7570,6 +7574,25 @@ from_json(Term, Name) ->
 from_json(Term, Name, Opts) ->
     bpb_json:from_json(google_protobuf_descriptor_pb, Term, Name, Opts).
 
+-spec to_text(map(), atom()) -> iodata().
+
+to_text(Msg, Name) -> bpb_text:to_text(google_protobuf_descriptor_pb, Msg, Name, []).
+
+-spec to_text(map(), atom(), list() | map()) -> iodata().
+
+to_text(Msg, Name, Opts) ->
+    bpb_text:to_text(google_protobuf_descriptor_pb, Msg, Name, Opts).
+
+-spec from_text(iodata(), atom()) -> map().
+
+from_text(Text, Name) ->
+    bpb_text:from_text(google_protobuf_descriptor_pb, Text, Name, []).
+
+-spec from_text(iodata(), atom(), list() | map()) -> map().
+
+from_text(Text, Name, Opts) ->
+    bpb_text:from_text(google_protobuf_descriptor_pb, Text, Name, Opts).
+
 -doc(false).
 
 -spec '$json'(atom()) -> map().
@@ -7824,7 +7847,8 @@ from_json(Term, Name, Opts) ->
                  {message, google_protobuf_descriptor_pb, 'google.protobuf.MethodDescriptorProto'}},
            #{name => options, json => <<"options">>, number => 3, label => single,
              presence => explicit, oneof => none,
-             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.ServiceOptions'}}]};
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.ServiceOptions'}}],
+      reserved => [<<"stream"/utf8>>]};
 '$json'('google.protobuf.MethodDescriptorProto') ->
     #{oneof => tagged,
       fields =>
@@ -7893,7 +7917,8 @@ from_json(Term, Name, Opts) ->
            #{name => uninterpreted_option, json => <<"uninterpretedOption">>, number => 999,
              label => repeated, presence => explicit, oneof => none,
              type =>
-                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}]};
+                 {message, google_protobuf_descriptor_pb, 'google.protobuf.UninterpretedOption'}}],
+      reserved => [<<"php_generic_services"/utf8>>]};
 '$json'('google.protobuf.MessageOptions') ->
     #{oneof => tagged,
       fields =>
@@ -8200,7 +8225,8 @@ from_json(Term, Name, Opts) ->
              type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}},
            #{name => fixed_features, json => <<"fixedFeatures">>, number => 5, label => single,
              presence => explicit, oneof => none,
-             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}}]};
+             type => {message, google_protobuf_descriptor_pb, 'google.protobuf.FeatureSet'}}],
+      reserved => [<<"features"/utf8>>]};
 '$json'('google.protobuf.SourceCodeInfo') ->
     #{oneof => tagged,
       fields =>

@@ -26,7 +26,9 @@
 - ☐ binary logging、channelz、ORCA。
 - ☑ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）：protoc 已解析并链接的
   `FileDescriptorProto` 直接作 IR 生成；支持模块名、oneof、JSON、未知字段与 gRPC 桩参数。
-- ☐ text format 完整实现。
+- ☑ text format 完整实现：运行时 `bpb_text`，生成模块导出 `to_text/2,3`、`from_text/2,3`（与 JSON 共用 `'$json'/1`，
+  group 式字段带 `text`、保留字段名 `reserved`）；门面 `beamai_protobuf:to_text/from_text`；conformance text format
+  909/909，`bpc_gpb_SUITE` 加文本往返性质，`bpc_text_SUITE` 8 例。
 - ☑ 生成代码解码提速：累加器预置零值 + `:=` 更新、短值在函数头匹配（varint / 定长 / 浮点 / 长度前缀、map entry）、
   `'$dv'` 展开到 10 字节、小函数内联；由 gpb 的 0.5～0.7 倍提到 0.8～0.9 倍（Tree 超过 gpb）（designs/bench-protobuf.md）。
   `bpc_gpb_SUITE` 的生成器偏向 varint / 长度前缀的字节数边界。

@@ -95,7 +95,8 @@ header(#{module := Mod, file := File} = M) ->
                _ -> ["'$to_map'/2", "'$from_map'/2"]
            end
         ++ case maps:get(json, M) of
-               true -> ["to_json/2", "to_json/3", "from_json/2", "from_json/3"];
+               true -> ["to_json/2", "to_json/3", "from_json/2", "from_json/3",
+                        "to_text/2", "to_text/3", "from_text/2", "from_text/3"];
                false -> []
            end,
     Internal = ["'$encode'/3", "'$decode'/5", "'$merge'/3", "'$verify'/3"]
@@ -353,7 +354,7 @@ messages(#{name := N} = M, Scope, Ctx) ->
     Msg = #{name => binary_to_atom(Full), full => Full, fields => Fs,
             oneofs => [{O, OFs} || {O, OFs} <- Oneofs, OFs =/= []],
             ext_ranges => [{S, E} || #{start := S, 'end' := E} <- maps:get(extension_range, M)],
-            map_entry => is_map_entry(M)},
+            map_entry => is_map_entry(M), reserved => maps:get(reserved_name, M, [])},
     [Msg | lists:append([messages(Sub, Full, Ctx) || Sub <- maps:get(nested_type, M)])].
 
 is_map_entry(M) -> maps:get(map_entry, maps:get(options, M, #{}), false) =:= true.
@@ -401,7 +402,8 @@ type_model(F, R, Base, Ctx) ->
                                true -> group;
                                false -> message
                            end,
-                    Base#{kind => Kind, msg => msg_ref(MFile, TN, Ctx), packable => false}
+                    Base#{kind => Kind, msg => msg_ref(MFile, TN, Ctx), packable => false,
+                          group_like => Kind =:= group andalso group_like(Base, TN, MFile, Ctx)}
             end;
         'TYPE_ENUM' ->
             <<$., EN/binary>> = maps:get(type_name, F),
@@ -412,6 +414,20 @@ type_model(F, R, Base, Ctx) ->
                   packable => maps:get(repeated, Base) andalso Type =/= string
                       andalso Type =/= bytes}
     end.
+
+%% 文本格式里 group 式字段用类型名（与 C++ 的 IsGroupLike 相同）：DELIMITED 编码、
+%% 类型名小写等于字段名、类型与字段在同一个文件、同一个作用域
+group_like(#{name := FN, full := FFull}, TN, MFile, #{file := File}) ->
+    Parent = fun(Full) ->
+                     case binary:matches(Full, <<".">>) of
+                         [] -> <<>>;
+                         Ms -> {P, _} = lists:last(Ms), binary_part(Full, 0, P)
+                     end
+             end,
+    Short = lists:last(binary:split(TN, <<".">>, [global])),
+    FieldName = lists:last(binary:split(atom_to_binary(FN), <<".">>, [global])),
+    MFile =:= File andalso string:lowercase(Short) =:= FieldName
+        andalso Parent(TN) =:= Parent(FFull).
 
 entry_field(#{name := N} = F, EntryFull, Ctx) ->
     Full = join_name(EntryFull, N),

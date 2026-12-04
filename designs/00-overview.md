@@ -12,7 +12,7 @@
 3. **传输**：服务端用 cowboy（HTTP/2），客户端用 gun（HTTP/2）。不用 chatterbox。
 4. **伞库**：编译器、protobuf 运行时、gRPC 公共库、server、client、rebar3 插件各自是一个 app。
 
-非目标（第一版）：xDS、ALTS、binary logging、grpc-web（列为后续，见 §7）、NIF 编解码、text format 的完整实现（只做选项聚合值所需的子集）。
+非目标（第一版）：xDS、ALTS、binary logging、grpc-web（列为后续，见 §7）、NIF 编解码。（text format 第一版只做了选项聚合值所需的子集，M12 补全，见 protobuf-runtime.md §6。）
 
 ## 2. 参考资料
 

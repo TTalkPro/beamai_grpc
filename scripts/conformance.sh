@@ -46,8 +46,9 @@ run() {
   erl -noshell -pa _build/test/lib/*/ebin -pa _build/test/lib/*/test \
     -eval "beamai_conformance:build(\"$SRC\", \"$testee\"), halt()."
   local list="$ROOT/test/conformance/failure_list.txt"
+  local text_list="$ROOT/test/conformance/text_format_failure_list.txt"
   set +e
-  "$RUNNER" --failure_list "$list" --output_dir "$ROOT/_build/test/conformance" \
+  "$RUNNER" --failure_list "$list" --text_format_failure_list "$text_list" --output_dir "$ROOT/_build/test/conformance" \
     --maximum_edition 2024 --enforce_recommended "$testee"
   local rc=$?
   set -e

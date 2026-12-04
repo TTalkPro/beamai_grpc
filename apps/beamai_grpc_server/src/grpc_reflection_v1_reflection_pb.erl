@@ -24,7 +24,11 @@
          to_json/2,
          to_json/3,
          from_json/2,
-         from_json/3]).
+         from_json/3,
+         to_text/2,
+         to_text/3,
+         from_text/2,
+         from_text/3]).
 
 -export(['$encode'/3, '$decode'/5, '$merge'/3, '$verify'/3, '$json'/1]).
 
@@ -1317,6 +1321,25 @@ from_json(Term, Name) ->
 
 from_json(Term, Name, Opts) ->
     bpb_json:from_json(grpc_reflection_v1_reflection_pb, Term, Name, Opts).
+
+-spec to_text(map(), atom()) -> iodata().
+
+to_text(Msg, Name) -> bpb_text:to_text(grpc_reflection_v1_reflection_pb, Msg, Name, []).
+
+-spec to_text(map(), atom(), list() | map()) -> iodata().
+
+to_text(Msg, Name, Opts) ->
+    bpb_text:to_text(grpc_reflection_v1_reflection_pb, Msg, Name, Opts).
+
+-spec from_text(iodata(), atom()) -> map().
+
+from_text(Text, Name) ->
+    bpb_text:from_text(grpc_reflection_v1_reflection_pb, Text, Name, []).
+
+-spec from_text(iodata(), atom(), list() | map()) -> map().
+
+from_text(Text, Name, Opts) ->
+    bpb_text:from_text(grpc_reflection_v1_reflection_pb, Text, Name, Opts).
 
 -doc(false).
 

@@ -59,7 +59,8 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
   → 已实现：公共 API 边界做 map ↔ record 转换，内部编码 / 解码 / 合并 / 校验 / JSON 继续用 map；
   `native_records` 生成 Erlang 实验语法。
 - [x] protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）。（[protoc.md](designs/protoc.md)）
-- [ ] text format 完整实现（目前只有选项聚合值所需的子集）。
+- [x] text format 完整实现：`to_text` / `from_text`（`bpb_text`），conformance 的 text format 套件 909 个全过；
+  见 designs/protobuf-runtime.md §6。
 
 ## 新功能（第一版的非目标）
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- protobuf 文本格式：生成模块导出 `to_text/2,3`、`from_text/2,3`（运行时 `bpb_text`，门面
+  `beamai_protobuf:to_text/from_text`）；group / DELIMITED、扩展、Any 展开、保留字段名、未知字段输出
+  （`print_unknown`）；conformance 的 text format 套件 909 个全过。生成模块需要重新生成。
 - 生成代码解码提速：由 gpb 的 0.5～0.7 倍提到 0.8～0.9 倍（Tree 超过 gpb）（累加器预置零值、短值在函数头匹配、varint 展开、
   小函数内联）。生成模块需要重新生成（解码结果不变）。
 - 客户端：DNS TXT 里的 service config（gRFC A2），channel 选项 `dns_service_config`（缺省关）；dns target 支持
