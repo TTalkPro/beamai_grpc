@@ -29,7 +29,10 @@
 - ☑ channelz（gRFC A14）：服务端选项 `channelz => true` 注册 `grpc.channelz.v1.Channelz`（七个 RPC），数据总是收集
   （登记表 `bg_channelz`，`beamai_grpc` 应用新增监督树）；见 designs/channelz.md。测试：`bg_channelz_tests` 6 例、
   `bgc_SUITE` 的 channelz 组 2 例。
-- ☐ ORCA。
+- ☑ ORCA（gRFC A51）与 weighted_round_robin（A58）：服务端选项 `orca`（每个调用的 trailer 报告、OOB 服务
+  `OpenRcaService`，`bgs_orca` 两种记录方式）；客户端 `bgc_orca:load_report/1`、per-call / OOB 记录到 subchannel，
+  策略 `weighted_round_robin`（按权重的 EDF 调度表）；见 designs/orca.md。测试：`bgc_orca_tests` 6 例、
+  `bgs_orca_tests` 2 例、`bgc_SUITE` 的 orca 组 5 例（10:1 负载实测分配 500:50）。
 - ☑ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）：protoc 已解析并链接的
   `FileDescriptorProto` 直接作 IR 生成；支持模块名、oneof、JSON、未知字段与 gRPC 桩参数。
 - ☑ text format 完整实现：运行时 `bpb_text`，生成模块导出 `to_text/2,3`、`from_text/2,3`（与 JSON 共用 `'$json'/1`，

@@ -24,7 +24,7 @@ service Echo {
 
 all() ->
     [{group, calls}, {group, errors}, {group, features}, {group, flow}, {group, connectivity}, {group, dns},
-     {group, binlog}, {group, channelz}].
+     {group, binlog}, {group, channelz}, {group, orca}].
 
 groups() ->
     [{calls, [], [unary, unary_metadata, json_codec, server_stream, server_stream_empty, client_stream,
@@ -38,7 +38,8 @@ groups() ->
                          reconnect, connection_lost, pick_first_fallback, stop_channel, tls]},
      {dns, [], [dns_authority, dns_txt_disabled_by_default, dns_txt_config, dns_txt_updates]},
      {binlog, [], [binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter, binlog_bad_option]},
-     {channelz, [], [channelz_tree, channelz_lookup_errors]}].
+     {channelz, [], [channelz_tree, channelz_lookup_errors]},
+     {orca, [], [orca_per_call, orca_oob_service, wrr_per_call, wrr_oob, wrr_oob_unimplemented]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([beamai_grpc_client, beamai_grpc_server]),
@@ -66,7 +67,9 @@ init_per_testcase(Case, Config) ->
     case lists:member(Case, [unavailable_no_server, wait_for_ready, wait_for_ready_deadline, reconnect,
                              connection_lost, pick_first_fallback, compression_response, tls, http_status,
                              binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter,
-                             binlog_bad_option, channelz_tree, channelz_lookup_errors]) of
+                             binlog_bad_option, channelz_tree, channelz_lookup_errors,
+                             orca_per_call, orca_oob_service, wrr_per_call, wrr_oob,
+                             wrr_oob_unimplemented]) of
         true -> Config;   %% 自己起 channel / server
         false ->
             {ok, _} = beamai_grpc_client:start_channel(Case, {"localhost", ?config(port, Config)}, opts(Case)),
@@ -76,6 +79,8 @@ init_per_testcase(Case, Config) ->
 end_per_testcase(Case, _Config) ->
     _ = beamai_grpc_client:stop_channel(Case),
     _ = beamai_grpc_server:stop(Case),
+    %% ORCA 的负载均衡用例另起两个后端
+    [_ = beamai_grpc_server:stop(list_to_atom(atom_to_list(Case) ++ Sfx)) || Sfx <- ["_a", "_b"]],
     ok.
 
 opts(compression_request) -> #{compression => <<"gzip">>};
@@ -832,3 +837,145 @@ channelz_lookup_errors(_Config) ->
     after
         cz_stop(Admin)
     end.
+
+%%--------------------------------------------------------------------
+%% ORCA（designs/orca.md）
+
+orca_report(Trailers) ->
+    case bgc_orca:load_report(Trailers) of
+        {ok, R} -> maps:filter(fun(_, V) -> V /= 0 andalso V =/= #{} end, R);
+        none -> none
+    end.
+
+%% 每个调用的报告：按服务端记录的值 + 按调用记录的值进 trailer；没开 orca 的服务端不发
+orca_per_call(Config) ->
+    ok = bgs_orca:clear(orca_per_call),
+    ok = bgs_orca:set(orca_per_call, cpu_utilization, 0.5),
+    {ok, _} = beamai_grpc_server:start(orca_per_call, #{port => 0, services => ?SERVICES,
+                                                        orca => #{recorder => orca_per_call}}),
+    {ok, _} = beamai_grpc_client:start_channel(orca_per_call,
+                                               {"localhost", beamai_grpc_server:port(orca_per_call)}, #{}),
+    {ok, _, #{trailers := T1}} = ?C:unary(orca_per_call, #{text => <<"orca">>}),
+    ?assertEqual(#{cpu_utilization => 0.5, rps_fractional => 7.0, request_cost => #{<<"db">> => 3.0},
+                   utilization => #{<<"queue">> => 0.25}}, orca_report(T1)),
+    {ok, _, #{trailers := T2}} = ?C:unary(orca_per_call, #{text => <<"x">>}),
+    ?assertEqual(#{cpu_utilization => 0.5}, orca_report(T2)),
+    %% 失败的调用也带
+    {error, #{trailers := T3}} = ?C:unary(orca_per_call, #{text => <<"error">>}),
+    ?assertEqual(#{cpu_utilization => 0.5}, orca_report(T3)),
+    %% 服务端没开 orca：不发（按调用记录的值被丢掉）
+    {ok, _} = beamai_grpc_client:start_channel(orca_per_call_plain, {"localhost", ?config(port, Config)}, #{}),
+    try
+        {ok, _, #{trailers := T4}} = ?C:unary(orca_per_call_plain, #{text => <<"orca">>}),
+        ?assertEqual(none, orca_report(T4))
+    after
+        beamai_grpc_client:stop_channel(orca_per_call_plain)
+    end,
+    ?assertEqual({error, {bad_option, orca, #{oob => true}}},
+                 beamai_grpc_server:start(orca_bad, #{port => 0, services => ?SERVICES, orca => #{oob => true}})),
+    ok = bgs_orca:clear(orca_per_call).
+
+orca_def() ->
+    #{service => <<"xds.service.orca.v3.OpenRcaService">>, name => <<"StreamCoreMetrics">>,
+      path => <<"/xds.service.orca.v3.OpenRcaService/StreamCoreMetrics">>,
+      input => 'xds.service.orca.v3.OrcaLoadReportRequest', output => 'xds.data.orca.v3.OrcaLoadReport',
+      input_stream => false, output_stream => true, idempotency => 'IDEMPOTENCY_UNKNOWN',
+      pb_module => xds_service_orca_v3_orca_pb}.
+
+%% OOB 服务：先发一次，之后按间隔发当前值
+orca_oob_service(_Config) ->
+    ok = bgs_orca:clear(orca_oob_service),
+    ok = bgs_orca:set(orca_oob_service, cpu_utilization, 0.3),
+    {ok, _} = beamai_grpc_server:start(orca_oob_service,
+                                       #{port => 0, services => ?SERVICES,
+                                         orca => #{recorder => orca_oob_service, oob => true, per_call => false,
+                                                   min_report_interval => 50}}),
+    {ok, _} = beamai_grpc_client:start_channel(orca_oob_service,
+                                               {"localhost", beamai_grpc_server:port(orca_oob_service)}, #{}),
+    %% per_call => false：trailer 里没有
+    {ok, _, #{trailers := T}} = ?C:unary(orca_oob_service, #{text => <<"x">>}),
+    ?assertEqual(none, orca_report(T)),
+    {ok, S} = bgc:stream(orca_oob_service, orca_def(), #{}),
+    ok = bgc:send(S, #{}),
+    ok = bgc:close_send(S),
+    {ok, _} = bgc:headers(S, 5000),
+    T0 = erlang:monotonic_time(millisecond),
+    {ok, #{cpu_utilization := 0.3}} = bgc:recv(S, 5000),
+    ok = bgs_orca:set(orca_oob_service, cpu_utilization, 0.6),
+    Wait = fun W() ->
+                   case bgc:recv(S, 5000) of
+                       {ok, #{cpu_utilization := 0.6}} -> erlang:monotonic_time(millisecond) - T0;
+                       {ok, _} -> W()
+                   end
+           end,
+    Elapsed = Wait(),
+    ?assert(Elapsed >= 40, Elapsed),
+    ok = bgc:cancel(S),
+    ok = bgs_orca:clear(orca_oob_service).
+
+%% 两个后端，A 的权重是 B 的 10 倍（qps 100 / utilization 0.1 对 qps 100 / utilization 1.0）
+wrr_backends(Case, Orca) ->
+    [begin
+         Name = list_to_atom(atom_to_list(Case) ++ Sfx),
+         ok = bgs_orca:clear(Name),
+         ok = bgs_orca:set(Name, qps, 100),
+         ok = bgs_orca:set(Name, cpu_utilization, U),
+         {ok, _} = beamai_grpc_server:start(Name, #{port => 0, services => ?SERVICES,
+                                                    orca => Orca#{recorder => Name}}),
+         {Name, {"localhost", beamai_grpc_server:port(Name)}}
+     end || {Sfx, U} <- [{"_a", 0.1}, {"_b", 1.0}]].
+
+wrr_counts(Case, N) ->
+    Ns = [begin
+              {ok, #{text := Who}, _} = ?C:unary(Case, #{text => <<"whoami">>}),
+              binary_to_atom(Who)
+          end || _ <- lists:seq(1, N)],
+    lists:foldl(fun(W, M) -> maps:update_with(W, fun(C) -> C + 1 end, 1, M) end, #{}, Ns).
+
+wrr_check(Case, Backends) ->
+    [{A, _}, {B, _}] = Backends,
+    %% 先让两边都报上负载、选择器重算几次
+    cz_until(fun() ->
+                     _ = wrr_counts(Case, 20),
+                     timer:sleep(150),
+                     C = wrr_counts(Case, 550),
+                     CA = maps:get(A, C, 0),
+                     CB = maps:get(B, C, 0),
+                     true = CB > 0 andalso CA > 5 * CB,
+                     ct:pal("~p: ~p", [Case, C])
+             end).
+
+wrr_sc(Extra) ->
+    iolist_to_binary(["{\"loadBalancingConfig\": [{\"weighted_round_robin\": {\"blackoutPeriod\": \"0s\", "
+                      "\"weightUpdatePeriod\": \"0.1s\"", Extra, "}}]}"]).
+
+wrr_per_call(_Config) ->
+    Backends = wrr_backends(wrr_per_call, #{}),
+    {ok, _} = beamai_grpc_client:start_channel(wrr_per_call, [Addr || {_, Addr} <- Backends],
+                                               #{service_config => wrr_sc("")}),
+    wrr_check(wrr_per_call, Backends).
+
+%% OOB：后端只发 OOB（per_call => false），权重只能来自 subchannel 的 OOB 流
+wrr_oob(_Config) ->
+    Backends = wrr_backends(wrr_oob, #{oob => true, per_call => false, min_report_interval => 50}),
+    {ok, _} = beamai_grpc_client:start_channel(wrr_oob, [Addr || {_, Addr} <- Backends],
+                                               #{service_config => wrr_sc(", \"enableOobLoadReport\": true, "
+                                                                          "\"oobReportingPeriod\": \"0.05s\"")}),
+    wrr_check(wrr_oob, Backends).
+
+%% 后端没有 OOB 服务：UNIMPLEMENTED 后不再重开（记 trace），调用照常（退化为轮询）
+wrr_oob_unimplemented(_Config) ->
+    Backends = wrr_backends(wrr_oob_unimplemented, #{per_call => false}),
+    {ok, _} = beamai_grpc_client:start_channel(wrr_oob_unimplemented, [Addr || {_, Addr} <- Backends],
+                                               #{service_config => wrr_sc(", \"enableOobLoadReport\": true, "
+                                                                          "\"oobReportingPeriod\": \"0.05s\"")}),
+    C = wrr_counts(wrr_oob_unimplemented, 100),
+    ?assertEqual(100, lists:sum(maps:values(C))),
+    ChId = bg_channelz:find(channel, <<"wrr_oob_unimplemented">>),
+    cz_until(fun() ->
+                     Subs = bg_channelz:children(ChId, subchannel),
+                     2 = length(Subs),
+                     [true = lists:member(<<"ORCA OOB stream: UNIMPLEMENTED">>,
+                                          [D || #{description := D} <- maps:get(events, T)])
+                      || #{id := Id} <- Subs, {ok, _, T} <- [bg_channelz:lookup(Id)]]
+             end).

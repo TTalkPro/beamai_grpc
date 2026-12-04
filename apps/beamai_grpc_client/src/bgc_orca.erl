@@ -1,0 +1,78 @@
+-module(bgc_orca).
+-moduledoc """
+ORCA 客户端（gRFC A51 / A58，designs/orca.md）。
+
+- 应用：`load_report/1` 从调用结果的 trailers 里取服务端的负载报告；
+- 负载均衡：报告的 utilization / qps / eps 记在 subchannel 的计数器里（下标 14～18，见下），
+  `weight/3` 按 A58 的公式算权重。记录来自每个调用的 trailers（策略要 `per_call` 时由 `bgc_call` 记）或
+  subchannel 的 OOB 流（策略要 `{oob, Ms}` 时由 `bgc_subchannel` 记）。
+
+计数器下标：14 utilization、15 qps、16 eps（都 ×1e6 存整数）、17 最近一次有效报告的时间、
+18 non_empty_since（毫秒系统时间；0 表示没有）。subchannel 每次连上时把 18 清零。
+""".
+
+-export([load_report/1, record/2, weight/3, default_config/0]).
+
+-define(U, 14).
+-define(Q, 15).
+-define(E, 16).
+-define(LAST, 17).
+-define(SINCE, 18).
+-define(SCALE, 1000000).
+
+-doc "调用的 trailers（`bgc:trailers/1` 或 unary 结果里的 `trailers`）里的负载报告。".
+-spec load_report([{binary(), binary()}]) -> {ok, map()} | none.
+load_report(Trailers) -> bg_orca:from_trailers(Trailers).
+
+-doc "记一份报告（utilization 与 qps 都大于 0 才算有效，否则忽略，与 A58 一致）。".
+-spec record(counters:counters_ref(), map()) -> ok.
+record(C, Report) ->
+    case bg_orca:load(Report) of
+        {U, Q, E} when U > 0, Q > 0 ->
+            Now = erlang:system_time(millisecond),
+            counters:put(C, ?U, round(U * ?SCALE)),
+            counters:put(C, ?Q, round(Q * ?SCALE)),
+            counters:put(C, ?E, round(E * ?SCALE)),
+            counters:put(C, ?LAST, Now),
+            _ = counters:get(C, ?SINCE) =:= 0 andalso counters:put(C, ?SINCE, Now) =:= ok,
+            ok;
+        _ ->
+            ok
+    end.
+
+-doc "`weighted_round_robin` 的缺省配置（毫秒；gRFC A58）。".
+-spec default_config() -> map().
+default_config() ->
+    #{enable_oob_load_report => false, oob_reporting_period => 10000, blackout_period => 10000,
+      weight_expiration_period => 180000, weight_update_period => 1000, error_utilization_penalty => 1.0}.
+
+-doc """
+当前权重（gRFC A58 的 GetWeight）：超过 `weight_expiration_period` 没有报告时为 0 并重新开始 blackout；
+在 `blackout_period` 里为 0；否则 `qps / (utilization + eps / qps * error_utilization_penalty)`。
+""".
+-spec weight(counters:counters_ref(), map(), integer()) -> float().
+weight(C, Cfg, Now) ->
+    case counters:get(C, ?LAST) of
+        0 -> 0.0;
+        Last ->
+            case Now - Last >= maps:get(weight_expiration_period, Cfg) of
+                true ->
+                    counters:put(C, ?SINCE, 0),
+                    0.0;
+                false ->
+                    Since = counters:get(C, ?SINCE),
+                    Blackout = maps:get(blackout_period, Cfg),
+                    case Blackout > 0 andalso (Since =:= 0 orelse Now - Since < Blackout) of
+                        true -> 0.0;
+                        false ->
+                            U = counters:get(C, ?U) / ?SCALE,
+                            Q = counters:get(C, ?Q) / ?SCALE,
+                            E = counters:get(C, ?E) / ?SCALE,
+                            %% 存整数时极小的值会舍成 0
+                            case U > 0 andalso Q > 0 of
+                                true -> Q / (U + E / Q * maps:get(error_utilization_penalty, Cfg));
+                                false -> 0.0
+                            end
+                    end
+            end
+    end.

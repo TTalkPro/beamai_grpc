@@ -23,11 +23,16 @@
 - **channelz**（designs/channelz.md）：起来时登记 subchannel（父实体是选项 `channelz_parent`），每个连上的
   gun 连接登记一个 socket（拥有者是 gun 进程）；状态变化记 trace。计数都在 Counter 里（`bgc_call` 增减）：
   1 进行中、2～5 调用 started / succeeded / failed / 最近开始时间（按尝试计）、6～13 当前连接的
-  streams started / succeeded / failed、messages sent / received、最近开流 / 发 / 收消息时间（换连接时清零）。
+  streams started / succeeded / failed、messages sent / received、最近开流 / 发 / 收消息时间（换连接时清零）；
+  14～18 是 ORCA 负载报告（`bgc_orca`）。
+- **ORCA OOB**（gRFC A51，designs/orca.md）：channel 按策略调 `oob/2` 给间隔（毫秒）或 `off`。连上且有间隔时
+  在这个连接上开 `OpenRcaService/StreamCoreMetrics`（回复发给本进程），收到的报告记进计数器（`bgc_orca:record/2`）。
+  流以 UNIMPLEMENTED 结束时这个连接上不再开（记 trace、写 error 日志）；其他结束按退避重开，收到报告后退避清零。
+  连接断开 / GOAWAY 时流随之结束；改间隔时取消重开。
 """.
 -behaviour(gen_statem).
 
--export([start_link/3, connect/1, disconnect/1, goaway/3, state/1, info/1]).
+-export([start_link/3, connect/1, disconnect/1, goaway/3, state/1, info/1, oob/2]).
 -export([init/1, callback_mode/0, handle_event/4, terminate/3]).
 
 -type state() :: idle | connecting | ready | transient_failure.
@@ -54,6 +59,10 @@ goaway(Pid, Conn, Code) ->
     catch exit:_ -> ok
     end.
 
+-doc "ORCA OOB 报告的间隔（毫秒）或 `off`（异步；与当前相同时忽略）。".
+-spec oob(pid(), pos_integer() | off) -> ok.
+oob(Pid, Interval) -> gen_statem:cast(Pid, {oob, Interval}).
+
 -spec state(pid()) -> state().
 state(Pid) -> gen_statem:call(Pid, state).
 
@@ -73,7 +82,9 @@ init({Channel, Addr, Opts}) ->
                  T -> max(T, maps:get(min_time, Ka, 10000))
              end,
     {ok, idle, #{channel => Channel, addr => Addr, opts => Opts, conn => undefined, mref => undefined,
-                 counter => counters:new(13, [write_concurrency]),
+                 counter => counters:new(18, [write_concurrency]),
+                 oob => off, oob_ref => undefined, oob_frame => undefined, oob_unimpl => false,
+                 oob_backoff => bgc_backoff:new(maps:get(backoff, Opts, #{})),
                  backoff => bgc_backoff:new(maps:get(backoff, Opts, #{})), retry_at => undefined,
                  ka_time => KaTime, ka_timeout => maps:get(timeout, Ka, 20000),
                  ka_permit => maps:get(permit_without_calls, Ka, false), ping => undefined,
@@ -89,6 +100,46 @@ cz_register(Addr, Opts) ->
 
 handle_event({call, From}, state, St, _D) ->
     {keep_state_and_data, [{reply, From, St}]};
+%% ORCA OOB
+handle_event(cast, {oob, I}, _St, #{oob := I}) ->
+    keep_state_and_data;
+handle_event(cast, {oob, I}, ready, D) ->
+    {keep_state, oob_start(oob_stop(D#{oob := I})), [{{timeout, oob_retry}, cancel}]};
+handle_event(cast, {oob, I}, _St, D) ->
+    {keep_state, D#{oob := I}};
+handle_event({timeout, oob_retry}, retry, ready, D) ->
+    {keep_state, oob_start(D)};
+handle_event(info, {gun_response, C, R, IsFin, Status, Hs}, ready, #{conn := C, oob_ref := R} = D) ->
+    case {IsFin, bg_headers:parse_response(Status, Hs)} of
+        {nofin, {ok, #{encoding := Enc}}} ->
+            {keep_state, D#{oob_frame := bg_frame:new(#{encoding => Enc})}};
+        {fin, _} when Status =:= 200 -> oob_ended(bg_error:from_trailers(Hs, 200), D);
+        {_, {error, E}} -> oob_ended({error, E}, D)
+    end;
+handle_event(info, {gun_data, C, R, IsFin, Data}, ready, #{conn := C, oob_ref := R, counter := Cnt} = D) ->
+    case bg_frame:push(Data, maps:get(oob_frame, D)) of
+        {ok, Msgs, F} ->
+            [case bg_orca:decode(M) of
+                 {ok, Rep} -> bgc_orca:record(Cnt, Rep);
+                 error -> ok
+             end || M <- Msgs],
+            D1 = case Msgs of
+                     [] -> D#{oob_frame := F};
+                     _ -> D#{oob_frame := F, oob_backoff := bgc_backoff:reset(maps:get(oob_backoff, D))}
+                 end,
+            case IsFin of
+                nofin -> {keep_state, D1};
+                fin -> oob_ended({error, #{status => internal, message => <<"missing trailers">>}}, D1)
+            end;
+        {error, E} ->
+            _ = gun:cancel(C, R),
+            oob_ended({error, E}, D)
+    end;
+handle_event(info, {gun_trailers, C, R, Hs}, ready, #{conn := C, oob_ref := R} = D) ->
+    oob_ended(bg_error:from_trailers(Hs, 200), D);
+handle_event(info, {gun_error, C, R, Reason}, ready, #{conn := C, oob_ref := R} = D) ->
+    oob_ended({error, #{status => unavailable, message => iolist_to_binary(io_lib:format("~0p", [Reason]))}}, D);
+
 handle_event({call, From}, cz_counter, St, #{counter := C}) ->
     {keep_state_and_data, [{reply, From, {St, C}}]};
 handle_event({call, From}, info, St, #{addr := A, ka_time := K}) ->
@@ -126,7 +177,9 @@ handle_event({call, From}, {goaway, C, Code}, _St, D) ->
 %% gun 的消息
 handle_event(info, {gun_up, C, http2}, connecting, #{conn := C, backoff := B} = D) ->
     cz_socket(C, D),
-    to(ready, connecting, D#{backoff := bgc_backoff:reset(B)}, keepalive_timer(D));
+    D1 = oob_start(D#{backoff := bgc_backoff:reset(B), oob_unimpl := false,
+                      oob_backoff := bgc_backoff:reset(maps:get(oob_backoff, D))}),
+    to(ready, connecting, D1, keepalive_timer(D));
 handle_event(info, {gun_up, C, Proto}, connecting, #{conn := C} = D) ->
     %% 对端没协商出 h2（例如 TLS 没有 ALPN h2）
     gun:close(C),
@@ -245,8 +298,9 @@ too_many_pings(_C, _Code, _Debug, D) -> D.
 keepalive_timer(#{ka_time := infinity}) -> [];
 keepalive_timer(#{ka_time := T}) -> [{{timeout, keepalive}, T, ping}].
 
-drop(#{mref := M, conn := C} = D) ->
+drop(#{mref := M, conn := C} = D0) ->
     _ = is_reference(M) andalso demonitor(M, [flush]),
+    D = oob_stop(D0),
     D#{conn := undefined, mref := undefined, last_conn := case C of undefined -> maps:get(last_conn, D); _ -> C end}.
 
 %%--------------------------------------------------------------------
@@ -267,9 +321,9 @@ cz_data(Pid, Addr) ->
         T -> M#{last_call_started_timestamp => bg_channelz:timestamp(T)}
     end.
 
-%% 连上：清零连接级计数，登记 socket（gun 进程退出即注销）
+%% 连上：清零连接级计数（含 ORCA 的 non_empty_since：A58 连上后重新 blackout），登记 socket（gun 进程退出即注销）
 cz_socket(Conn, #{counter := C, cz_id := Parent, addr := Addr}) ->
-    [counters:put(C, I, 0) || I <- lists:seq(6, 13)],
+    [counters:put(C, I, 0) || I <- lists:seq(6, 13) ++ [18]],
     Static = try gun:info(Conn) of
                  #{socket := Sock, transport := T} ->
                      Mod = case T of tcp -> inet; tls -> ssl end,
@@ -317,6 +371,52 @@ socket_data(C) ->
                         end
                 end, D, [{11, last_local_stream_created_timestamp}, {12, last_message_sent_timestamp},
                          {13, last_message_received_timestamp}]).
+
+%%--------------------------------------------------------------------
+%% ORCA OOB 流
+
+-define(OOB_PATH, <<"/xds.service.orca.v3.OpenRcaService/StreamCoreMetrics">>).
+
+oob_start(#{oob := off} = D) -> D;
+oob_start(#{oob_unimpl := true} = D) -> D;
+oob_start(#{oob_ref := R} = D) when R =/= undefined -> D;
+oob_start(#{conn := C, oob := I} = D) when is_pid(C) ->
+    Hs = bg_headers:request_headers(#{deadline => infinity, subtype => bg_codec_proto:content_subtype(),
+                                      encoding => identity, user_agent => beamai_grpc:user_agent(),
+                                      metadata => []}),
+    R = gun:headers(C, <<"POST">>, ?OOB_PATH, Hs, #{reply_to => self()}),
+    Req = xds_service_orca_v3_orca_pb:encode_msg(
+            #{report_interval => #{seconds => I div 1000, nanos => (I rem 1000) * 1000000}},
+            'xds.service.orca.v3.OrcaLoadReportRequest'),
+    {ok, Frame} = bg_frame:encode(Req),
+    ok = gun:data(C, R, fin, Frame),
+    D#{oob_ref := R, oob_frame := undefined};
+oob_start(D) -> D.
+
+oob_stop(#{oob_ref := undefined} = D) -> D;
+oob_stop(#{oob_ref := R, conn := C} = D) ->
+    _ = is_pid(C) andalso (catch gun:cancel(C, R)) =:= ok,
+    _ = (catch gun:flush(R)),
+    D#{oob_ref := undefined, oob_frame := undefined}.
+
+%% 流结束：UNIMPLEMENTED 时这个连接上不再开；其余按退避重开
+oob_ended(Result, D0) ->
+    D = D0#{oob_ref := undefined, oob_frame := undefined},
+    case Result of
+        {error, #{status := unimplemented}} ->
+            logger:error("beamai_grpc_client: ~ts does not implement ORCA OpenRcaService; "
+                         "no out-of-band load reports on this connection", [addr_name(maps:get(addr, D))]),
+            bg_channelz:trace(maps:get(cz_id, D, 0), error, "ORCA OOB stream: UNIMPLEMENTED"),
+            {keep_state, D#{oob_unimpl := true}};
+        _ ->
+            {Wait, B} = oob_backoff(maps:get(oob_backoff, D)),
+            {keep_state, D#{oob_backoff := B}, [{{timeout, oob_retry}, Wait, retry}]}
+    end.
+
+oob_backoff(B0) ->
+    Now = erlang:monotonic_time(millisecond),
+    {_, At, B} = bgc_backoff:attempt(Now, B0),
+    {max(0, At - Now), B}.
 
 unwrap({shutdown, R}) -> R;
 unwrap(R) -> R.

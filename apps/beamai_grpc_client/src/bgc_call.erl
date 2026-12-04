@@ -638,6 +638,7 @@ on_response(S, St, Ref, fin, Status, Hs) ->
         A ->
             _ = get(?BL_KEY(maps:get(id, S))) =/= undefined
                 andalso put(?BL_PEER(maps:get(id, S)), peer(maps:get(conn, A))),
+            orca_record(S, A, Hs),
             case Status of
                 200 -> attempt_result(S, St, Ref, bg_error:from_trailers(Hs, 200), Hs, done);
                 _ -> attempt_result(S, St, Ref, bg_headers:parse_response(Status, Hs), Hs, done)
@@ -701,7 +702,8 @@ on_trailers(S, St, Ref, Hs) ->
     case att(St, Ref) of
         undefined ->
             St;
-        #{frame := F} ->
+        #{frame := F} = A ->
+            orca_record(S, A, Hs),
             Res = case F =:= undefined orelse bg_frame:finish(F) of
                       {error, _} = E -> E;
                       _ -> bg_error:from_trailers(Hs, 200)
@@ -1086,6 +1088,18 @@ cz_received(_C, 0) -> ok;
 cz_received(C, N) ->
     counters:add(C, 10, N),
     counters:put(C, 13, bg_channelz:now_ns()).
+
+%% ORCA（designs/orca.md）：策略要每个调用的负载报告时，把 trailers 里的报告记到这次尝试的 subchannel。
+%% Hs 是 wire 上的头（-bin 还是 base64），先转成 metadata
+orca_record(#{channel := Ch}, #{sub_counter := C}, Hs) ->
+    case bgc_channel:lookup(Ch) of
+        {ok, #{orca := per_call}} ->
+            case bg_orca:from_trailers(bg_metadata:from_headers(Hs)) of
+                {ok, R} -> bgc_orca:record(C, R);
+                none -> ok
+            end;
+        _ -> ok
+    end.
 
 %% 这条尝试以 OK 结束（end_attempt 据此计 succeeded / failed）
 mark_ok({ok, _}, St, Ref) ->

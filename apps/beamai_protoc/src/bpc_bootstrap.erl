@@ -40,11 +40,14 @@ finish({error, Why}) -> io:format(standard_error, "~ts~n", [Why]), halt(1).
 
 -define(RPC_FILES, [{<<"google/rpc/code.proto">>, "google_rpc_"}, {<<"google/rpc/status.proto">>, "google_rpc_"},
                     {<<"google/rpc/error_details.proto">>, "google_rpc_"},
-                    {<<"grpc/binlog/v1/binarylog.proto">>, "grpc_binlog_v1_"}]).
+                    {<<"grpc/binlog/v1/binarylog.proto">>, "grpc_binlog_v1_"},
+                    {<<"xds/data/orca/v3/orca_load_report.proto">>, "xds_data_orca_v3_"},
+                    {<<"xds/service/orca/v3/orca.proto">>, "xds_service_orca_v3_"}]).
 
 -doc """
 生成 `beamai_grpc` 提交的 `google_rpc_<基名>_pb`（`google.rpc.Status` 与 error_details，
-grpc-common.md §1 `bg_error`）与 `grpc_binlog_v1_binarylog_pb`（binary logging，designs/binlog.md）。它们依赖已有的 `google_protobuf_*_pb`，不需要两轮。
+grpc-common.md §1 `bg_error`）、`grpc_binlog_v1_binarylog_pb`（binary logging，designs/binlog.md）与 ORCA 的
+`xds_data_orca_v3_orca_load_report_pb` / `xds_service_orca_v3_orca_pb`（designs/orca.md）。它们依赖已有的 `google_protobuf_*_pb`，不需要两轮。
 """.
 -spec run_rpc(write | check, file:filename()) -> ok | {error, iodata()}.
 run_rpc(Mode, OutDir) ->

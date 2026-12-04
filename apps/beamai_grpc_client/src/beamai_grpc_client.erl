@@ -15,7 +15,7 @@ Target 写法见 `bgc_resolver`（`dns:///`、`dns://DNS服务器IP[:端口]/`�
 | 键 | 缺省 | 说明 |
 |---|---|---|
 | `transport` / `tls_opts` | `tcp` / `[]` | `tcp` 是 h2c（prior knowledge）；`tls` 走 ALPN h2 |
-| `lb_policy` | `pick_first` | 或 `round_robin`、自定义 `bgc_lb` 模块；service config 的 `loadBalancingConfig` 优先 |
+| `lb_policy` | `pick_first` | 或 `round_robin`、`weighted_round_robin`（gRFC A58，designs/orca.md，用缺省配置）、自定义 `bgc_lb` 模块；service config 的 `loadBalancingConfig` 优先 |
 | `service_config` | — | JSON 文本或已解码的 map，见 `bgc_service_config`；不合法时 `start_channel` 失败。解析器给了配置时以解析器的为准，这里的是缺省配置 |
 | `dns_service_config` | `false` | dns target 每次解析另查 `_grpc_config.<host>` 的 TXT 记录取 service config（gRFC A2，`bgc_resolver_dns`） |
 | `compression` | `identity` | 请求压缩算法 |

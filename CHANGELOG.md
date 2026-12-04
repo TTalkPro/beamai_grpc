@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- ORCA（gRFC A51）：服务端选项 `orca => #{recorder, per_call, oob, min_report_interval}`，按服务端 / 按调用记录负载
+  （`bgs_orca`），每个调用的报告放进 trailer `endpoint-load-metrics-bin`，OOB 服务 `xds.service.orca.v3.OpenRcaService`；
+  客户端 `bgc_orca:load_report/1`。
+- 负载均衡策略 `weighted_round_robin`（gRFC A58）：按后端报告的负载算权重，per-call 或 OOB 两种报告方式；
+  `bgc_lb` 新增可选回调 `orca/1`、`weights/2`、`update_period/1`。
 - channelz（gRFC A14）：服务端选项 `channelz => true` 注册 `grpc.channelz.v1.Channelz`；服务端、监听、
   server 连接、channel、subchannel、client 连接的状态 / 计数 / trace 总是收集（`bg_channelz`）。
   `beamai_grpc` 应用现在有自己的监督树（登记进程），使用前要启动应用（依赖它的两个应用会自动启动）。

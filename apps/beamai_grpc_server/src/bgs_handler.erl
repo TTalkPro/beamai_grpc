@@ -4,6 +4,8 @@ handler 进程（grpc-server.md §3、§4）：每个 RPC 一个，由 `bgs_stre
 `proc_lib:spawn_link` 出来并以 `{spawn, Pid, Shutdown}` 登记给 cowboy。在这里解码请求、
 跑拦截器链和用户 callback、编码响应，结果以消息交回连接进程。
 
+结束时（`cmd/2` 交出 `finish` / `unary`）服务端开了 `orca` 就由 `bgs_orca:add_trailer/2` 加上负载报告。
+
 错误（§4）：callback 返回 `{error, grpc_error()}` 或 `throw({grpc_error, E})` 按 E 结束；
 其余异常回 `unknown`（消息里不带原因），同时写 logger 并发 telemetry exception 事件。
 """.
@@ -113,6 +115,11 @@ chain(Interceptors, Info, Final) ->
 info(#{entry := #{service := Svc, method := M, path := P, input_stream := IS, output_stream := OS}}) ->
     #{service => Svc, method => M, path => P, input_stream => IS, output_stream => OS}.
 
-cmd(#{conn := Conn, sid := Sid}, Cmd) ->
+cmd(#{conn := Conn, sid := Sid} = A, Cmd0) ->
+    %% ORCA（designs/orca.md）：结束命令里加上负载报告的 trailer
+    Cmd = case Cmd0 of
+              {finish, E} -> {finish, bgs_orca:add_trailer(maps:get(orca, A, undefined), E)};
+              {unary, Md, Enc, Frame, E} -> {unary, Md, Enc, Frame, bgs_orca:add_trailer(maps:get(orca, A, undefined), E)}
+          end,
     Conn ! {{Conn, Sid}, {bgs, Cmd}},
     ok.

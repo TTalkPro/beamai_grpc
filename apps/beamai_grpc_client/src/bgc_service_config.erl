@@ -2,8 +2,10 @@
 -moduledoc """
 service config（designs/grpc-client.md §6；service_config.md、gRFC A2 / A6 的子集），JSON 映射：
 
-- `loadBalancingConfig`：`[{"pick_first": {"shuffleAddressList": bool}} | {"round_robin": {}}]`，取第一个
-  认识的；也认旧字段 `loadBalancingPolicy: "round_robin"`。
+- `loadBalancingConfig`：`[{"pick_first": {"shuffleAddressList": bool}} | {"round_robin": {}} |
+  {"weighted_round_robin": {...}}]`，取第一个认识的；也认旧字段 `loadBalancingPolicy: "round_robin"`。
+  `weighted_round_robin`（gRFC A58）的字段：`enableOobLoadReport`、`oobReportingPeriod`、`blackoutPeriod`、
+  `weightExpirationPeriod`、`weightUpdatePeriod`（Duration，不小于 100 ms）、`errorUtilizationPenalty`（≥ 0）。
 - `methodConfig[]`：`name: [{service, method}]`；只写 service 是服务级缺省，`{}`（或 service 为空）
   是全局缺省；字段 `timeout`（Duration 字符串，如 `"1.5s"`）、`waitForReady`、
   `maxRequestMessageBytes`、`maxResponseMessageBytes`、`retryPolicy`、`hedgingPolicy`。
@@ -17,7 +19,7 @@ service config（designs/grpc-client.md §6；service_config.md、gRFC A2 / A6 �
 解析结果：
 
 ```erlang
-#{lb => undefined | {pick_first, #{shuffle := boolean()}} | {round_robin, #{}},
+#{lb => undefined | {pick_first, #{shuffle := boolean()}} | {round_robin, #{}} | {weighted_round_robin, map()},
   methods => #{{Service, Method} | {Service, '_'} | '_' => method_config()},
   throttling => undefined | #{max_tokens := pos_integer(), token_ratio_milli := pos_integer()}}
 ```
@@ -153,9 +155,25 @@ first_lb([M | T]) when is_map(M), map_size(M) =:= 1 ->
     case maps:to_list(M) of
         [{<<"pick_first">>, C}] when is_map(C) -> {pick_first, #{shuffle => maps:get(<<"shuffleAddressList">>, C, false) =:= true}};
         [{<<"round_robin">>, C}] when is_map(C) -> {round_robin, #{}};
+        [{<<"weighted_round_robin">>, C}] when is_map(C) -> {weighted_round_robin, wrr(C)};
         _ -> first_lb(T)
     end;
 first_lb(_) -> bad(bad_load_balancing_config).
+
+%% weighted_round_robin（gRFC A58）：毫秒；周期可以写 0s（blackout 0 表示不等待）
+wrr(C) ->
+    D = bgc_orca:default_config(),
+    Dur = fun(K, Def) -> case maps:get(K, C, undefined) of undefined -> Def; V -> duration0(V) end end,
+    Penalty = case maps:get(<<"errorUtilizationPenalty">>, C, 1.0) of
+                  P when is_number(P), P >= 0 -> float(P);
+                  P -> bad({bad_error_utilization_penalty, P})
+              end,
+    #{enable_oob_load_report => bool(maps:get(<<"enableOobLoadReport">>, C, false)),
+      oob_reporting_period => max(1, Dur(<<"oobReportingPeriod">>, maps:get(oob_reporting_period, D))),
+      blackout_period => Dur(<<"blackoutPeriod">>, maps:get(blackout_period, D)),
+      weight_expiration_period => max(1, Dur(<<"weightExpirationPeriod">>, maps:get(weight_expiration_period, D))),
+      weight_update_period => max(100, Dur(<<"weightUpdatePeriod">>, maps:get(weight_update_period, D))),
+      error_utilization_penalty => Penalty}.
 
 methods(L) when is_list(L) ->
     lists:foldl(fun(MC, Acc) ->

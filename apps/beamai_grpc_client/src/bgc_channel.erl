@@ -27,6 +27,7 @@ channel 进程（designs/grpc-client.md §2、§3）：名字解析、每个地�
 -behaviour(gen_server).
 
 -export([start_link/4, pick/3, pick/4, state/1, lookup/1, config/1, call_config/1]).
+-export([schedule/1]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -type address() :: bgc_resolver:address().
@@ -96,6 +97,7 @@ call_pick(Pt, Deadline, WaitForReady) ->
             end
     end.
 
+choose({Es, A, Sched}) -> element(element(atomics:add_get(A, 1, 1) rem tuple_size(Sched) + 1, Sched), Es);
 choose({{E}, _}) -> E;
 choose({Es, A}) -> element(atomics:add_get(A, 1, 1) rem tuple_size(Es) + 1, Es).
 
@@ -185,9 +187,59 @@ target_name(Mod, Target) ->
 lb_policy(#{lb := {Policy, Cfg}}, _Opts) -> {bgc_lb:module(Policy), Cfg};
 lb_policy(_, Opts) -> {bgc_lb:module(maps:get(lb_policy, Opts, pick_first)), #{shuffle => false}}.
 
+%%--------------------------------------------------------------------
+%% ORCA（designs/orca.md）：策略的可选回调
+
+lb_orca(#{lb := Lb, lb_st := LbSt}) ->
+    _ = code:ensure_loaded(Lb),
+    case erlang:function_exported(Lb, orca, 1) of
+        true -> Lb:orca(LbSt);
+        false -> none
+    end.
+
+%% 把策略要的 OOB 设置告诉每个 subchannel（没变时 subchannel 自己忽略）
+oob_sync(#{subs := Subs} = S) ->
+    Want = case lb_orca(S) of
+               {oob, Ms} -> Ms;
+               _ -> off
+           end,
+    [bgc_subchannel:oob(P, Want) || {_, P} <- Subs],
+    S.
+
+%% 策略要周期重算选择器（权重）时起定时器
+schedule_lb_tick(#{lb := Lb, lb_st := LbSt} = S) ->
+    _ = code:ensure_loaded(Lb),
+    case erlang:function_exported(Lb, update_period, 1) of
+        true -> erlang:send_after(Lb:update_period(LbSt), self(), lb_tick);
+        false -> ok
+    end,
+    S.
+
+-doc false.
+%% 按权重的调度表（gRFC A58 的 EDF）：一轮里每个下标出现的次数与权重成正比，调用方用原子计数在表里轮转。
+%% 非零权重不到两个时不用（普通轮询）；权重为 0 的按非零权重的平均值算。
+schedule(Weights) ->
+    NonZero = [W || W <- Weights, W > 0],
+    case length(NonZero) >= 2 of
+        false -> undefined;
+        true ->
+            Mean = lists:sum(NonZero) / length(NonZero),
+            Ws = [case W > 0 of true -> W; false -> Mean end || W <- Weights],
+            Max = lists:max(Ws),
+            Scaled = [max(1, round(W / Max * 100)) || W <- Ws],
+            Q0 = gb_sets:from_list([{rand:uniform() / S, I, 1 / S} || {I, S} <- lists:zip(lists:seq(1, length(Scaled)), Scaled)]),
+            list_to_tuple(edf(lists:sum(Scaled), Q0, []))
+    end.
+
+edf(0, _Q, Acc) -> lists:reverse(Acc);
+edf(N, Q0, Acc) ->
+    {{D, I, P}, Q} = gb_sets:take_smallest(Q0),
+    edf(N - 1, gb_sets:add({D + P, I, P}, Q), [I | Acc]).
+
 handle_continue(start, #{parent := Parent} = S) ->
     {subchannels, Sup, _, _} = lists:keyfind(subchannels, 1, supervisor:which_children(Parent)),
     schedule_idle_check(S),
+    _ = schedule_lb_tick(S),
     {noreply, S#{sup := Sup}}.
 
 handle_call({pick, _WFR, _Deadline}, _From, #{state := ready, picker := P} = S) when tuple_size(element(1, P)) > 0 ->
@@ -240,6 +292,9 @@ handle_info({'EXIT', Pid, _}, #{resolving := {Pid, _}} = S) ->
     {noreply, S};
 handle_info(resolve, S) ->
     {noreply, refresh(start_resolve(S#{resolve_timer := undefined}))};
+handle_info(lb_tick, S) ->
+    _ = schedule_lb_tick(S),
+    {noreply, refresh(S)};
 handle_info(idle_check, S) ->
     schedule_idle_check(S),
     {noreply, idle_check(S)};
@@ -322,7 +377,10 @@ switch_service_config(SC, #{config := Cfg, opts := Opts, lb := Lb, lb_cfg := LbC
     S1 = S#{config := Cfg1},
     case lb_policy(SC, Opts) of
         {Lb, LbCfg} -> publish(S1);
-        {Lb1, LbCfg1} -> publish(S1#{lb := Lb1, lb_cfg := LbCfg1, lb_st := Lb1:init(LbCfg1)})
+        {Lb1, LbCfg1} ->
+            S2 = S1#{lb := Lb1, lb_cfg := LbCfg1, lb_st := Lb1:init(LbCfg1)},
+            _ = schedule_lb_tick(S2),
+            publish(oob_sync(S2))
     end.
 
 %% 重新解析（动态解析器才做），受最小间隔限制
@@ -374,7 +432,7 @@ set_addresses(Addrs0, #{subs := Old} = S) ->
 
 lb_update(#{lb := Lb, lb_st := LbSt} = S) ->
     {Actions, LbSt1} = Lb:update(subs(S), LbSt),
-    act(Actions, S#{lb_st := LbSt1}).
+    oob_sync(act(Actions, S#{lb_st := LbSt1})).
 
 start_sub(Addr, #{sup := Sup, opts := Opts} = S) ->
     {ok, Pid} = bgc_subchannel_sup:start_subchannel(Sup, self(), Addr,
@@ -415,10 +473,20 @@ refresh(#{lb := Lb, lb_st := LbSt, state := Old} = S0) ->
         _ -> S
     end.
 
-set_picker(Pids, #{sub_info := SI, picker := {_, A}} = S) ->
-    Entries = list_to_tuple([{C, P, Cnt} || P <- Pids, {C, Cnt} <- [maps:get(P, SI, {undefined, undefined})],
-                                           is_pid(C)]),
-    S#{picker := {Entries, A}}.
+set_picker(Pids, #{sub_info := SI, picker := P0, lb := Lb, lb_st := LbSt} = S) ->
+    A = element(2, P0),
+    L = [{C, P, Cnt} || P <- Pids, {C, Cnt} <- [maps:get(P, SI, {undefined, undefined})], is_pid(C)],
+    Entries = list_to_tuple(L),
+    _ = code:ensure_loaded(Lb),
+    Picker = case erlang:function_exported(Lb, weights, 2) andalso length(L) >= 2 of
+                 true ->
+                     case schedule(Lb:weights([{P, Cnt} || {_, P, Cnt} <- L], LbSt)) of
+                         undefined -> {Entries, A};
+                         Sched -> {Entries, A, Sched}
+                     end;
+                 false -> {Entries, A}
+             end,
+    S#{picker := Picker}.
 
 reply_all_ready(#{picker := {Es, _} = P, waiters := Ws} = S) when tuple_size(Es) > 0 ->
     [reply(W, {ok, choose(P)}) || W <- maps:values(Ws)],
@@ -461,7 +529,8 @@ publish(#{name := Name, state := St, picker := P, config := Cfg} = S) ->
         _ -> bg_channelz:trace(maps:get(cz_id, S, 0), info, io_lib:format("Channel state change to ~ts",
                                                                           [string:uppercase(atom_to_list(St))]))
     end,
-    persistent_term:put(?KEY(Name), #{channel => self(), state => St, picker => P, config => Cfg}),
+    persistent_term:put(?KEY(Name), #{channel => self(), state => St, picker => P, config => Cfg,
+                                      orca => lb_orca(S)}),
     S.
 
 %%--------------------------------------------------------------------

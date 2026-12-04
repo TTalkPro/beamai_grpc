@@ -31,6 +31,15 @@ unary(#{text := <<"report">>, n := N} = Req, Ctx) ->
     {ok, Req, Ctx};
 unary(#{text := <<"badreturn">>}, _Ctx) ->
     whatever;
+%% ORCA：按调用记录（服务端开了 orca 时进 trailer）
+unary(#{text := <<"orca">>} = Req, Ctx) ->
+    bgs_orca:record(qps, 7),
+    bgs_orca:record_request_cost(<<"db">>, 3),
+    bgs_orca:record_utilization(<<"queue">>, 0.25),
+    {ok, Req, Ctx};
+%% 回答是哪个服务端处理的（负载均衡测试）
+unary(#{text := <<"whoami">>}, Ctx) ->
+    {ok, #{text => atom_to_binary(bgs_ctx:server(Ctx))}, Ctx};
 unary(Req, Ctx) ->
     {ok, Req#{text => maps:get(text, Req, <<>>)}, Ctx}.
 

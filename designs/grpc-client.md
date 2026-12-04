@@ -35,6 +35,7 @@ subchannel 状态：`idle → connecting → ready → transient_failure → idl
 - 负载均衡策略是 behaviour `bgc_lb`：
   - `pick_first`（缺省，按 A62）：地址列表依次尝试，用第一个连上的；可选在解析结果更新时打乱顺序。
   - `round_robin`：每个地址一个 subchannel，在 ready 的 subchannel 之间轮询；轮询计数器用 `atomics`。
+  - `weighted_round_robin`（gRFC A58，M12）：同 round_robin，按后端 ORCA 报告的负载加权，见 designs/orca.md。
 - 选择器（picker）是不可变数据，存进 `persistent_term`；只在 subchannel 状态变化时重建，写入频率很低，适合 `persistent_term`。
 - 没有 ready 的 subchannel 时：
   - wait-for-ready 为 false（缺省）：transient_failure 时立刻以 unavailable 失败；connecting 或 idle 时排队等待，直到 deadline。
@@ -56,7 +57,7 @@ subchannel 状态：`idle → connecting → ready → transient_failure → idl
 %% channel
 beamai_grpc_client:start_channel(Name, Target, #{
     transport => tcp | tls, tls_opts => [...],
-    lb_policy => pick_first | round_robin,
+    lb_policy => pick_first | round_robin | weighted_round_robin,
     service_config => Map | JsonBinary,        % 缺省配置；dns_service_config => true 时以 TXT 记录为准（A2，§12）
     compression => <<"gzip">> | undefined,
     max_recv_message_size, max_send_message_size,
@@ -93,7 +94,7 @@ bgc:headers(S, Timeout) / bgc:trailers(S).
 ## 6. service config（A2 / A6 子集）
 
 支持 JSON 格式（`service_config.proto` 的 JSON 映射）中的：
-- `loadBalancingConfig`：pick_first、round_robin。
+- `loadBalancingConfig`：pick_first、round_robin、weighted_round_robin（designs/orca.md）。
 - `methodConfig[]`：按 `name: [{service, method}]` 匹配，支持服务级通配；字段包括 `timeout`、`waitForReady`、`maxRequestMessageBytes`、`maxResponseMessageBytes`、`retryPolicy`、`hedgingPolicy`。
 - `retryThrottling`：token bucket。
 

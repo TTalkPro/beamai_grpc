@@ -31,6 +31,7 @@ gRPC 服务端（designs/grpc-server.md）。基于 cowboy 的 HTTP/2，自定�
 | `max_connection_age_grace` | `infinity` | 宽限期（毫秒）：发 GOAWAY 之后连接还没结束就杀掉（`MAX_CONNECTION_AGE_GRACE`） |
 | `grpc_web` | `false` | 打开 grpc-web（PROTOCOL-WEB.md）：监听 HTTP/1.1（原生 gRPC 仍走 HTTP/2），只接受 `application/grpc-web[+proto|+json]` / `application/grpc-web-text[+proto|+json]` 的请求；给 `#{cors => Origin}` 时附带 CORS 头 |
 | `channelz` | `false` | 注册 `grpc.channelz.v1.Channelz`（`bgs_channelz`，gRFC A14）：查看本节点的服务端、连接、channel；数据总是收集，这个选项只决定是否对外提供 |
+| `orca` | 关 | ORCA 负载报告（gRFC A51，designs/orca.md）：`#{recorder => Name, per_call => boolean(), oob => boolean(), min_report_interval => Ms}`。打开后每个调用结束时把负载报告放进 trailer `endpoint-load-metrics-bin`（`bgs_orca`；`per_call => false` 时不放）；`oob => true` 时注册 `xds.service.orca.v3.OpenRcaService`（要给 `recorder`，`min_report_interval` 缺省 30 s） |
 | `binary_log` | 关 | binary logging（gRFC A16，designs/binlog.md）：`#{filter => "*" \| "Svc/*,Svc/M{h:256;m:1024},-Svc/X", sink => fun((binary()) -> any()) \| {Module, Arg}}`；自带文件 sink 见 `bg_binlog_file` |
 | `shutdown_timeout` | `30000` | 优雅停机时等进行中 RPC 的上限 |
 | `handler_shutdown` | `5000` | 流结束后 cowboy 清理 handler 进程的超时 |
@@ -191,6 +192,7 @@ listener_args(Name, Opts) ->
                grpc_web => grpc_web(Opts),
                binary_log => binary_log(Opts),
                cz_calls => bg_channelz:call_counters(),
+               orca => maps:get(orca, Opts, undefined),
                handler_shutdown => maps:get(handler_shutdown, Opts, 5000)},
     ProtoOpts = maps:merge(
                   #{protocols => protocols(grpc_web(Opts)),
@@ -228,6 +230,7 @@ validate(Opts) ->
                                         andalso maps:size(maps:without([cors], V)) =:= 0) end},
               {max_recv_window, fun(V) -> is_integer(V) andalso V > 0 end},
               {channelz, fun erlang:is_boolean/1},
+              {orca, fun valid_orca/1},
               {max_pending, fun(V) -> is_integer(V) andalso V > 0 end}],
     lists:foreach(fun({K, Ok}) ->
                           case maps:find(K, Opts) of
@@ -235,6 +238,16 @@ validate(Opts) ->
                               error -> ok
                           end
                   end, Checks).
+
+valid_orca(#{} = O) ->
+    maps:size(maps:without([recorder, per_call, oob, min_report_interval], O)) =:= 0
+        andalso is_boolean(maps:get(oob, O, false)) andalso is_boolean(maps:get(per_call, O, true))
+        andalso (maps:get(oob, O, false) =:= false orelse maps:is_key(recorder, O))
+        andalso case maps:get(min_report_interval, O, 30000) of
+                    I when is_integer(I), I > 0 -> true;
+                    _ -> false
+                end;
+valid_orca(_) -> false.
 
 binary_log(Opts) ->
     case maps:find(binary_log, Opts) of
@@ -283,7 +296,12 @@ builtin_services(Opts, Health, Reflection) ->
             true -> #{<<"grpc.channelz.v1.Channelz">> => #{module => bgs_channelz, pb => grpc_channelz_v1_channelz_pb}};
             false -> #{}
         end,
-    maps:merge(maps:merge(maps:merge(H, R), C), Services).
+    O = case maps:get(orca, Opts, undefined) of
+            #{oob := true} -> #{<<"xds.service.orca.v3.OpenRcaService">> =>
+                                    #{module => bgs_orca_service, pb => xds_service_orca_v3_orca_pb}};
+            _ -> #{}
+        end,
+    maps:merge(maps:merge(maps:merge(maps:merge(H, R), C), O), Services).
 
 add_alpn(#{socket_opts := S} = T, Web) ->
     Protocols = case Web of

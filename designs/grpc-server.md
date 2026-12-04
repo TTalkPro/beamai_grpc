@@ -143,6 +143,7 @@ cowboy 没有的：服务端主动 PING、ping strike（客户端 PING 太频繁
 |---|---|
 | `grpc.health.v1.Health` | `check` / `watch` / `list`（List 是较新的方法，以 grpc-proto 里的 health.proto 为准）。<br>状态表放在 ets，`beamai_grpc_health:set_status(Server, Service, serving \| not_serving \| service_unknown)` 修改，`watch` 订阅变化（每个 watch 流一个订阅，状态变化时推送）。<br>空服务名表示整个 server。停机时所有服务置为 NOT_SERVING。 |
 | `grpc.reflection.v1.ServerReflection` 与 `v1alpha` | 双向流。四类请求都要实现：`file_by_filename`、`file_containing_symbol`、`file_containing_extension`、`all_extension_numbers_of_type`，以及 `list_services`。<br>数据来自 `bpb_descriptor`，只覆盖已注册服务的 proto 及其传递依赖。返回 file 时带上依赖链，或只返回请求的那个文件（可配置，grpc-go 返回整条依赖链）。 |
+| `xds.service.orca.v3.OpenRcaService` | 服务端选项 `orca => #{recorder => Name, oob => true}`。ORCA 的 OOB 负载报告，见 designs/orca.md。 |
 | `grpc.channelz.v1.Channelz` | 服务端选项 `channelz => true`。七个 unary RPC，数据来自节点级登记表 `bg_channelz`，见 designs/channelz.md。 |
 
 ## 10. 风险
