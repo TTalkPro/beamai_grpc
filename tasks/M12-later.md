@@ -27,7 +27,9 @@
 - ☑ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）：protoc 已解析并链接的
   `FileDescriptorProto` 直接作 IR 生成；支持模块名、oneof、JSON、未知字段与 gRPC 桩参数。
 - ☐ text format 完整实现。
-- ☐ 生成代码解码提速（目前是 gpb 的 0.5～0.7 倍，见 designs/bench-protobuf.md）：字段放进函数参数、最后一次构造 map；值的 varint 内联进函数头。
+- ☑ 生成代码解码提速：累加器预置零值 + `:=` 更新、短值在函数头匹配（varint / 定长 / 浮点 / 长度前缀、map entry）、
+  `'$dv'` 展开到 10 字节、小函数内联；由 gpb 的 0.5～0.7 倍提到 0.8～0.9 倍（Tree 超过 gpb）（designs/bench-protobuf.md）。
+  `bpc_gpb_SUITE` 的生成器偏向 varint / 长度前缀的字节数边界。
 - ☐ 发布到 hex（beamai_protobuf、beamai_protoc、rebar3_beamai_grpc、beamai_grpc*）。
 
 - ☐ 客户端精确发送背压：等 gun 暴露流的本地发送缓冲大小（designs/grpc-client.md §11）。

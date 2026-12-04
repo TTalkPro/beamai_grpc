@@ -108,6 +108,46 @@
             {ee_1, 1},
             {ee_21, 1}]}).
 
+-compile({inline,
+          [{i_1, 0},
+           {i_2, 0},
+           {i_3, 0},
+           {i_4, 0},
+           {i_5, 0},
+           {i_6, 0},
+           {i_7, 0},
+           {i_8, 0},
+           {i_9, 0},
+           {i_10, 0},
+           {i_11, 0},
+           {i_12, 0},
+           {i_13, 0},
+           {i_14, 0},
+           {i_15, 0},
+           {i_16, 0},
+           {i_17, 0},
+           {i_18, 0},
+           {i_19, 0},
+           {i_20, 0},
+           {i_21, 0},
+           {i_22, 0},
+           {i_23, 0},
+           {i_24, 0},
+           {i_25, 0},
+           {i_26, 0},
+           {i_27, 0},
+           {i_28, 0},
+           {i_29, 0},
+           {i_30, 0},
+           {i_31, 0},
+           {i_32, 0},
+           {i_33, 0},
+           {i_34, 0},
+           {i_35, 0},
+           {'$depth', 2},
+           {'$fin_unk', 1},
+           {'$rev', 1}]}).
+
 -type 'google.protobuf.ExtensionRangeOptions.VerificationState'() :: 'DECLARATION' |
                                                                      'UNVERIFIED'.
 
@@ -1914,6 +1954,13 @@ ee_21(V) ->
 
 -spec decode_msg(binary(), atom(), list() | map()) -> map().
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
@@ -1927,75 +1974,88 @@ decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
                 none | pos_integer()) -> {map(), binary()}.
 
 '$decode'(Bin, 'google.protobuf.FileDescriptorSet', D, O, End) ->
-    d_1(Bin, #{}, D, O, End);
+    d_1(Bin, i_1(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FileDescriptorProto', D, O, End) ->
-    d_2(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.DescriptorProto', D, O, End) -> d_3(Bin, #{}, D, O, End);
+    d_2(Bin, i_2(), D, O, End);
+'$decode'(Bin, 'google.protobuf.DescriptorProto', D, O, End) ->
+    d_3(Bin, i_3(), D, O, End);
 '$decode'(Bin, 'google.protobuf.DescriptorProto.ExtensionRange', D, O, End) ->
-    d_4(Bin, #{}, D, O, End);
+    d_4(Bin, i_4(), D, O, End);
 '$decode'(Bin, 'google.protobuf.DescriptorProto.ReservedRange', D, O, End) ->
-    d_5(Bin, #{}, D, O, End);
+    d_5(Bin, i_5(), D, O, End);
 '$decode'(Bin, 'google.protobuf.ExtensionRangeOptions', D, O, End) ->
-    d_6(Bin, #{}, D, O, End);
+    d_6(Bin, i_6(), D, O, End);
 '$decode'(Bin, 'google.protobuf.ExtensionRangeOptions.Declaration', D, O, End) ->
-    d_7(Bin, #{}, D, O, End);
+    d_7(Bin, i_7(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FieldDescriptorProto', D, O, End) ->
-    d_8(Bin, #{}, D, O, End);
+    d_8(Bin, i_8(), D, O, End);
 '$decode'(Bin, 'google.protobuf.OneofDescriptorProto', D, O, End) ->
-    d_9(Bin, #{}, D, O, End);
+    d_9(Bin, i_9(), D, O, End);
 '$decode'(Bin, 'google.protobuf.EnumDescriptorProto', D, O, End) ->
-    d_10(Bin, #{}, D, O, End);
+    d_10(Bin, i_10(), D, O, End);
 '$decode'(Bin, 'google.protobuf.EnumDescriptorProto.EnumReservedRange', D, O, End) ->
-    d_11(Bin, #{}, D, O, End);
+    d_11(Bin, i_11(), D, O, End);
 '$decode'(Bin, 'google.protobuf.EnumValueDescriptorProto', D, O, End) ->
-    d_12(Bin, #{}, D, O, End);
+    d_12(Bin, i_12(), D, O, End);
 '$decode'(Bin, 'google.protobuf.ServiceDescriptorProto', D, O, End) ->
-    d_13(Bin, #{}, D, O, End);
+    d_13(Bin, i_13(), D, O, End);
 '$decode'(Bin, 'google.protobuf.MethodDescriptorProto', D, O, End) ->
-    d_14(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.FileOptions', D, O, End) -> d_15(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.MessageOptions', D, O, End) -> d_16(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.FieldOptions', D, O, End) -> d_17(Bin, #{}, D, O, End);
+    d_14(Bin, i_14(), D, O, End);
+'$decode'(Bin, 'google.protobuf.FileOptions', D, O, End) -> d_15(Bin, i_15(), D, O, End);
+'$decode'(Bin, 'google.protobuf.MessageOptions', D, O, End) ->
+    d_16(Bin, i_16(), D, O, End);
+'$decode'(Bin, 'google.protobuf.FieldOptions', D, O, End) -> d_17(Bin, i_17(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FieldOptions.EditionDefault', D, O, End) ->
-    d_18(Bin, #{}, D, O, End);
+    d_18(Bin, i_18(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FieldOptions.FeatureSupport', D, O, End) ->
-    d_19(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.OneofOptions', D, O, End) -> d_20(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.EnumOptions', D, O, End) -> d_21(Bin, #{}, D, O, End);
+    d_19(Bin, i_19(), D, O, End);
+'$decode'(Bin, 'google.protobuf.OneofOptions', D, O, End) -> d_20(Bin, i_20(), D, O, End);
+'$decode'(Bin, 'google.protobuf.EnumOptions', D, O, End) -> d_21(Bin, i_21(), D, O, End);
 '$decode'(Bin, 'google.protobuf.EnumValueOptions', D, O, End) ->
-    d_22(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.ServiceOptions', D, O, End) -> d_23(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.MethodOptions', D, O, End) -> d_24(Bin, #{}, D, O, End);
+    d_22(Bin, i_22(), D, O, End);
+'$decode'(Bin, 'google.protobuf.ServiceOptions', D, O, End) ->
+    d_23(Bin, i_23(), D, O, End);
+'$decode'(Bin, 'google.protobuf.MethodOptions', D, O, End) ->
+    d_24(Bin, i_24(), D, O, End);
 '$decode'(Bin, 'google.protobuf.UninterpretedOption', D, O, End) ->
-    d_25(Bin, #{}, D, O, End);
+    d_25(Bin, i_25(), D, O, End);
 '$decode'(Bin, 'google.protobuf.UninterpretedOption.NamePart', D, O, End) ->
-    d_26(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.FeatureSet', D, O, End) -> d_27(Bin, #{}, D, O, End);
+    d_26(Bin, i_26(), D, O, End);
+'$decode'(Bin, 'google.protobuf.FeatureSet', D, O, End) -> d_27(Bin, i_27(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FeatureSet.VisibilityFeature', D, O, End) ->
-    d_28(Bin, #{}, D, O, End);
+    d_28(Bin, i_28(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FeatureSet.ProtoLimitsFeature', D, O, End) ->
-    d_29(Bin, #{}, D, O, End);
+    d_29(Bin, i_29(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FeatureSetDefaults', D, O, End) ->
-    d_30(Bin, #{}, D, O, End);
+    d_30(Bin, i_30(), D, O, End);
 '$decode'(Bin, 'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault', D, O,
           End) ->
-    d_31(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.SourceCodeInfo', D, O, End) -> d_32(Bin, #{}, D, O, End);
+    d_31(Bin, i_31(), D, O, End);
+'$decode'(Bin, 'google.protobuf.SourceCodeInfo', D, O, End) ->
+    d_32(Bin, i_32(), D, O, End);
 '$decode'(Bin, 'google.protobuf.SourceCodeInfo.Location', D, O, End) ->
-    d_33(Bin, #{}, D, O, End);
+    d_33(Bin, i_33(), D, O, End);
 '$decode'(Bin, 'google.protobuf.GeneratedCodeInfo', D, O, End) ->
-    d_34(Bin, #{}, D, O, End);
+    d_34(Bin, i_34(), D, O, End);
 '$decode'(Bin, 'google.protobuf.GeneratedCodeInfo.Annotation', D, O, End) ->
-    d_35(Bin, #{}, D, O, End);
+    d_35(Bin, i_35(), D, O, End);
 '$decode'(_Bin, Name, _D, _O, _End) ->
     erlang:error({protobuf_decode, unknown_message, #{message => Name}}).
 
+i_1() -> #{file => []}.
+
 d_1(<<>>, A, _D, O, none) -> {f_1(A, O), <<>>};
 d_1(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FileDescriptorSet');
+d_1(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_2(B, i_2(), '$depth'(D, 'google.protobuf.FileDescriptorSet'), O, none),
+    d_1(R1, A#{file := [V | map_get(file, A)]}, D, O, End);
+d_1(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_2(B, i_2(), '$depth'(D, 'google.protobuf.FileDescriptorSet'), O, none),
+    d_1(R1, A#{file := [V | map_get(file, A)]}, D, O, End);
 d_1(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_2(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorSet'), O, none),
-    d_1(R1, A#{file => [V | maps:get(file, A, [])]}, D, O, End);
+    {V, _} = d_2(B, i_2(), '$depth'(D, 'google.protobuf.FileDescriptorSet'), O, none),
+    d_1(R1, A#{file := [V | map_get(file, A)]}, D, O, End);
 d_1(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
@@ -2011,42 +2071,72 @@ d_1(Bin, A, D, O, End) ->
     end.
 
 f_1(A0, _O) ->
-    A1 = case A0 of
-             #{file := L1} -> A0#{file := lists:reverse(L1)};
-             #{} -> A0#{file => []}
-         end,
+    A1 = A0#{file := '$rev'(map_get(file, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_2() ->
+    #{dependency => [], message_type => [], enum_type => [], service => [], extension => [],
+      public_dependency => [], weak_dependency => [], option_dependency => []}.
 
 d_2(<<>>, A, _D, O, none) -> {f_2(A, O), <<>>};
 d_2(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FileDescriptorProto');
+d_2(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{name => V}, D, O, End);
 d_2(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_2(R1, A#{name => V}, D, O, End);
+d_2(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{package => V}, D, O, End);
 d_2(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_2(R1, A#{package => V}, D, O, End);
+d_2(<<26, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{dependency := [V | map_get(dependency, A)]}, D, O, End);
 d_2(<<26, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
-    d_2(R1, A#{dependency => [V | maps:get(dependency, A, [])]}, D, O, End);
+    d_2(R1, A#{dependency := [V | map_get(dependency, A)]}, D, O, End);
+d_2(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_3(B, i_3(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{message_type := [V | map_get(message_type, A)]}, D, O, End);
+d_2(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_3(B, i_3(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{message_type := [V | map_get(message_type, A)]}, D, O, End);
 d_2(<<34, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_3(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
-    d_2(R1, A#{message_type => [V | maps:get(message_type, A, [])]}, D, O, End);
+    {V, _} = d_3(B, i_3(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{message_type := [V | map_get(message_type, A)]}, D, O, End);
+d_2(<<42, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_10(B, i_10(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{enum_type := [V | map_get(enum_type, A)]}, D, O, End);
+d_2(<<42, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_10(B, i_10(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{enum_type := [V | map_get(enum_type, A)]}, D, O, End);
 d_2(<<42, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_10(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
-    d_2(R1, A#{enum_type => [V | maps:get(enum_type, A, [])]}, D, O, End);
+    {V, _} = d_10(B, i_10(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{enum_type := [V | map_get(enum_type, A)]}, D, O, End);
+d_2(<<50, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_13(B, i_13(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{service := [V | map_get(service, A)]}, D, O, End);
+d_2(<<50, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_13(B, i_13(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{service := [V | map_get(service, A)]}, D, O, End);
 d_2(<<50, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_13(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
-    d_2(R1, A#{service => [V | maps:get(service, A, [])]}, D, O, End);
+    {V, _} = d_13(B, i_13(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{service := [V | map_get(service, A)]}, D, O, End);
+d_2(<<58, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{extension := [V | map_get(extension, A)]}, D, O, End);
+d_2(<<58, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{extension := [V | map_get(extension, A)]}, D, O, End);
 d_2(<<58, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_8(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
-    d_2(R1, A#{extension => [V | maps:get(extension, A, [])]}, D, O, End);
-d_2(<<66, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_15(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1, A#{extension := [V | map_get(extension, A)]}, D, O, End);
+d_2(<<66, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_15(B, i_15(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
     d_2(R1,
         case A of
             #{options := Old} -> A#{options := m_15(Old, V)};
@@ -2055,9 +2145,29 @@ d_2(<<66, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
-d_2(<<74, R/binary>>, A, D, O, End) ->
+d_2(<<66, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_15(B, i_15(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1,
+        case A of
+            #{options := Old} -> A#{options := m_15(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_2(<<66, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_32(B, #{}, '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    {V, _} = d_15(B, i_15(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1,
+        case A of
+            #{options := Old} -> A#{options := m_15(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_2(<<74, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_32(B, i_32(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
     d_2(R1,
         case A of
             #{source_code_info := Old} -> A#{source_code_info := m_32(Old, V)};
@@ -2066,31 +2176,64 @@ d_2(<<74, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_2(<<74, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_32(B, i_32(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1,
+        case A of
+            #{source_code_info := Old} -> A#{source_code_info := m_32(Old, V)};
+            #{} -> A#{source_code_info => V}
+        end,
+        D,
+        O,
+        End);
+d_2(<<74, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_32(B, i_32(), '$depth'(D, 'google.protobuf.FileDescriptorProto'), O, none),
+    d_2(R1,
+        case A of
+            #{source_code_info := Old} -> A#{source_code_info := m_32(Old, V)};
+            #{} -> A#{source_code_info => V}
+        end,
+        D,
+        O,
+        End);
+d_2(<<80, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{public_dependency := [V0 | map_get(public_dependency, A)]}, D, O, End);
 d_2(<<80, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_2(R1, A#{public_dependency => [V | maps:get(public_dependency, A, [])]}, D, O, End);
+    d_2(R1, A#{public_dependency := [V | map_get(public_dependency, A)]}, D, O, End);
 d_2(<<82, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     d_2(R1,
-        A#{public_dependency => '$dp_int32'(B, maps:get(public_dependency, A, []))},
+        A#{public_dependency := '$dp_int32'(B, map_get(public_dependency, A))},
         D,
         O,
         End);
+d_2(<<88, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{weak_dependency := [V0 | map_get(weak_dependency, A)]}, D, O, End);
 d_2(<<88, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_2(R1, A#{weak_dependency => [V | maps:get(weak_dependency, A, [])]}, D, O, End);
+    d_2(R1, A#{weak_dependency := [V | map_get(weak_dependency, A)]}, D, O, End);
 d_2(<<90, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    d_2(R1,
-        A#{weak_dependency => '$dp_int32'(B, maps:get(weak_dependency, A, []))},
-        D,
-        O,
-        End);
+    d_2(R1, A#{weak_dependency := '$dp_int32'(B, map_get(weak_dependency, A))}, D, O, End);
+d_2(<<98, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{syntax => V}, D, O, End);
 d_2(<<98, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_2(R1, A#{syntax => V}, D, O, End);
+d_2(<<112, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_2(R1,
+        case V of
+            _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+            _ -> A#{edition => V}
+        end,
+        D,
+        O,
+        End);
 d_2(<<112, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_1('$i32'(V0)),
@@ -2102,9 +2245,11 @@ d_2(<<112, R/binary>> = Bin, A, D, O, End) ->
         D,
         O,
         End);
+d_2(<<122, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{option_dependency := [V | map_get(option_dependency, A)]}, D, O, End);
 d_2(<<122, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
-    d_2(R1, A#{option_dependency => [V | maps:get(option_dependency, A, [])]}, D, O, End);
+    d_2(R1, A#{option_dependency := [V | map_get(option_dependency, A)]}, D, O, End);
 d_2(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_2(A, O), R};
@@ -2132,68 +2277,78 @@ d_2(Bin, A, D, O, End) ->
     end.
 
 f_2(A0, _O) ->
-    A1 = case A0 of
-             #{dependency := L1} -> A0#{dependency := lists:reverse(L1)};
-             #{} -> A0#{dependency => []}
-         end,
-    A2 = case A1 of
-             #{message_type := L2} -> A1#{message_type := lists:reverse(L2)};
-             #{} -> A1#{message_type => []}
-         end,
-    A3 = case A2 of
-             #{enum_type := L3} -> A2#{enum_type := lists:reverse(L3)};
-             #{} -> A2#{enum_type => []}
-         end,
-    A4 = case A3 of
-             #{service := L4} -> A3#{service := lists:reverse(L4)};
-             #{} -> A3#{service => []}
-         end,
-    A5 = case A4 of
-             #{extension := L5} -> A4#{extension := lists:reverse(L5)};
-             #{} -> A4#{extension => []}
-         end,
-    A6 = case A5 of
-             #{public_dependency := L6} -> A5#{public_dependency := lists:reverse(L6)};
-             #{} -> A5#{public_dependency => []}
-         end,
-    A7 = case A6 of
-             #{weak_dependency := L7} -> A6#{weak_dependency := lists:reverse(L7)};
-             #{} -> A6#{weak_dependency => []}
-         end,
-    A8 = case A7 of
-             #{option_dependency := L8} -> A7#{option_dependency := lists:reverse(L8)};
-             #{} -> A7#{option_dependency => []}
-         end,
-    '$fin_unk'(A8).
+    A1 = A0#{dependency := '$rev'(map_get(dependency, A0)),
+             message_type := '$rev'(map_get(message_type, A0)),
+             enum_type := '$rev'(map_get(enum_type, A0)), service := '$rev'(map_get(service, A0)),
+             extension := '$rev'(map_get(extension, A0)),
+             public_dependency := '$rev'(map_get(public_dependency, A0)),
+             weak_dependency := '$rev'(map_get(weak_dependency, A0)),
+             option_dependency := '$rev'(map_get(option_dependency, A0))},
+    '$fin_unk'(A1).
+
+i_3() ->
+    #{field => [], nested_type => [], enum_type => [], extension_range => [], extension => [],
+      oneof_decl => [], reserved_range => [], reserved_name => []}.
 
 d_3(<<>>, A, _D, O, none) -> {f_3(A, O), <<>>};
 d_3(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.DescriptorProto');
+d_3(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_3(R1, A#{name => V}, D, O, End);
 d_3(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_3(R1, A#{name => V}, D, O, End);
+d_3(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{field := [V | map_get(field, A)]}, D, O, End);
+d_3(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{field := [V | map_get(field, A)]}, D, O, End);
 d_3(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_8(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
-    d_3(R1, A#{field => [V | maps:get(field, A, [])]}, D, O, End);
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{field := [V | map_get(field, A)]}, D, O, End);
+d_3(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_3(B, i_3(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{nested_type := [V | map_get(nested_type, A)]}, D, O, End);
+d_3(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_3(B, i_3(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{nested_type := [V | map_get(nested_type, A)]}, D, O, End);
 d_3(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_3(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
-    d_3(R1, A#{nested_type => [V | maps:get(nested_type, A, [])]}, D, O, End);
+    {V, _} = d_3(B, i_3(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{nested_type := [V | map_get(nested_type, A)]}, D, O, End);
+d_3(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_10(B, i_10(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{enum_type := [V | map_get(enum_type, A)]}, D, O, End);
+d_3(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_10(B, i_10(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{enum_type := [V | map_get(enum_type, A)]}, D, O, End);
 d_3(<<34, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_10(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
-    d_3(R1, A#{enum_type => [V | maps:get(enum_type, A, [])]}, D, O, End);
+    {V, _} = d_10(B, i_10(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{enum_type := [V | map_get(enum_type, A)]}, D, O, End);
+d_3(<<42, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_4(B, i_4(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{extension_range := [V | map_get(extension_range, A)]}, D, O, End);
+d_3(<<42, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_4(B, i_4(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{extension_range := [V | map_get(extension_range, A)]}, D, O, End);
 d_3(<<42, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_4(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
-    d_3(R1, A#{extension_range => [V | maps:get(extension_range, A, [])]}, D, O, End);
+    {V, _} = d_4(B, i_4(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{extension_range := [V | map_get(extension_range, A)]}, D, O, End);
+d_3(<<50, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{extension := [V | map_get(extension, A)]}, D, O, End);
+d_3(<<50, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{extension := [V | map_get(extension, A)]}, D, O, End);
 d_3(<<50, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_8(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
-    d_3(R1, A#{extension => [V | maps:get(extension, A, [])]}, D, O, End);
-d_3(<<58, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_16(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    {V, _} = d_8(B, i_8(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{extension := [V | map_get(extension, A)]}, D, O, End);
+d_3(<<58, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_16(B, i_16(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
     d_3(R1,
         case A of
             #{options := Old} -> A#{options := m_16(Old, V)};
@@ -2202,17 +2357,62 @@ d_3(<<58, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_3(<<58, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_16(B, i_16(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1,
+        case A of
+            #{options := Old} -> A#{options := m_16(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_3(<<58, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_16(B, i_16(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1,
+        case A of
+            #{options := Old} -> A#{options := m_16(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_3(<<66, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_9(B, i_9(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{oneof_decl := [V | map_get(oneof_decl, A)]}, D, O, End);
+d_3(<<66, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_9(B, i_9(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{oneof_decl := [V | map_get(oneof_decl, A)]}, D, O, End);
 d_3(<<66, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_9(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
-    d_3(R1, A#{oneof_decl => [V | maps:get(oneof_decl, A, [])]}, D, O, End);
+    {V, _} = d_9(B, i_9(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{oneof_decl := [V | map_get(oneof_decl, A)]}, D, O, End);
+d_3(<<74, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{reserved_range := [V | map_get(reserved_range, A)]}, D, O, End);
+d_3(<<74, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{reserved_range := [V | map_get(reserved_range, A)]}, D, O, End);
 d_3(<<74, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_5(B, #{}, '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
-    d_3(R1, A#{reserved_range => [V | maps:get(reserved_range, A, [])]}, D, O, End);
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.DescriptorProto'), O, none),
+    d_3(R1, A#{reserved_range := [V | map_get(reserved_range, A)]}, D, O, End);
+d_3(<<82, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_3(R1, A#{reserved_name := [V | map_get(reserved_name, A)]}, D, O, End);
 d_3(<<82, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
-    d_3(R1, A#{reserved_name => [V | maps:get(reserved_name, A, [])]}, D, O, End);
+    d_3(R1, A#{reserved_name := [V | map_get(reserved_name, A)]}, D, O, End);
+d_3(<<88, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_21(V0),
+    d_3(R1,
+        case V of
+            _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+            _ -> A#{visibility => V}
+        end,
+        D,
+        O,
+        End);
 d_3(<<88, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_21('$i32'(V0)),
@@ -2246,55 +2446,63 @@ d_3(Bin, A, D, O, End) ->
     end.
 
 f_3(A0, _O) ->
-    A1 = case A0 of
-             #{field := L1} -> A0#{field := lists:reverse(L1)};
-             #{} -> A0#{field => []}
-         end,
-    A2 = case A1 of
-             #{nested_type := L2} -> A1#{nested_type := lists:reverse(L2)};
-             #{} -> A1#{nested_type => []}
-         end,
-    A3 = case A2 of
-             #{enum_type := L3} -> A2#{enum_type := lists:reverse(L3)};
-             #{} -> A2#{enum_type => []}
-         end,
-    A4 = case A3 of
-             #{extension_range := L4} -> A3#{extension_range := lists:reverse(L4)};
-             #{} -> A3#{extension_range => []}
-         end,
-    A5 = case A4 of
-             #{extension := L5} -> A4#{extension := lists:reverse(L5)};
-             #{} -> A4#{extension => []}
-         end,
-    A6 = case A5 of
-             #{oneof_decl := L6} -> A5#{oneof_decl := lists:reverse(L6)};
-             #{} -> A5#{oneof_decl => []}
-         end,
-    A7 = case A6 of
-             #{reserved_range := L7} -> A6#{reserved_range := lists:reverse(L7)};
-             #{} -> A6#{reserved_range => []}
-         end,
-    A8 = case A7 of
-             #{reserved_name := L8} -> A7#{reserved_name := lists:reverse(L8)};
-             #{} -> A7#{reserved_name => []}
-         end,
-    '$fin_unk'(A8).
+    A1 = A0#{field := '$rev'(map_get(field, A0)),
+             nested_type := '$rev'(map_get(nested_type, A0)),
+             enum_type := '$rev'(map_get(enum_type, A0)),
+             extension_range := '$rev'(map_get(extension_range, A0)),
+             extension := '$rev'(map_get(extension, A0)),
+             oneof_decl := '$rev'(map_get(oneof_decl, A0)),
+             reserved_range := '$rev'(map_get(reserved_range, A0)),
+             reserved_name := '$rev'(map_get(reserved_name, A0))},
+    '$fin_unk'(A1).
+
+i_4() -> #{}.
 
 d_4(<<>>, A, _D, O, none) -> {f_4(A, O), <<>>};
 d_4(<<>>, _A, _D, _O, _End) ->
     '$egroup'('google.protobuf.DescriptorProto.ExtensionRange');
+d_4(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_4(R1, A#{start => V0}, D, O, End);
 d_4(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_4(R1, A#{start => V}, D, O, End);
+d_4(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_4(R1, A#{'end' => V0}, D, O, End);
 d_4(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_4(R1, A#{'end' => V}, D, O, End);
+d_4(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_6(B,
+                 i_6(),
+                 '$depth'(D, 'google.protobuf.DescriptorProto.ExtensionRange'),
+                 O,
+                 none),
+    d_4(R1,
+        case A of
+            #{options := Old} -> A#{options := m_6(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_4(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_6(B,
+                 i_6(),
+                 '$depth'(D, 'google.protobuf.DescriptorProto.ExtensionRange'),
+                 O,
+                 none),
+    d_4(R1,
+        case A of
+            #{options := Old} -> A#{options := m_6(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
 d_4(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = d_6(B,
-                 #{},
+                 i_6(),
                  '$depth'(D, 'google.protobuf.DescriptorProto.ExtensionRange'),
                  O,
                  none),
@@ -2318,12 +2526,16 @@ d_4(Bin, A, D, O, End) ->
 
 f_4(A0, _O) -> '$fin_unk'(A0).
 
+i_5() -> #{}.
+
 d_5(<<>>, A, _D, O, none) -> {f_5(A, O), <<>>};
 d_5(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.DescriptorProto.ReservedRange');
+d_5(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_5(R1, A#{start => V0}, D, O, End);
 d_5(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_5(R1, A#{start => V}, D, O, End);
+d_5(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_5(R1, A#{'end' => V0}, D, O, End);
 d_5(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
@@ -2340,12 +2552,30 @@ d_5(Bin, A, D, O, End) ->
 
 f_5(A0, _O) -> '$fin_unk'(A0).
 
+i_6() -> #{declaration => [], uninterpreted_option => []}.
+
 d_6(<<>>, A, _D, O, none) -> {f_6(A, O), <<>>};
 d_6(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.ExtensionRangeOptions');
+d_6(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_7(B, i_7(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+    d_6(R1, A#{declaration := [V | map_get(declaration, A)]}, D, O, End);
+d_6(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_7(B, i_7(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+    d_6(R1, A#{declaration := [V | map_get(declaration, A)]}, D, O, End);
 d_6(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_7(B, #{}, '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
-    d_6(R1, A#{declaration => [V | maps:get(declaration, A, [])]}, D, O, End);
+    {V, _} = d_7(B, i_7(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+    d_6(R1, A#{declaration := [V | map_get(declaration, A)]}, D, O, End);
+d_6(<<24, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_2(V0),
+    d_6(R1,
+        case V of
+            _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+            _ -> A#{verification => V}
+        end,
+        D,
+        O,
+        End);
 d_6(<<24, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_2('$i32'(V0)),
@@ -2357,9 +2587,8 @@ d_6(<<24, R/binary>> = Bin, A, D, O, End) ->
         D,
         O,
         End);
-d_6(<<146, 3, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+d_6(<<146, 3, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
     d_6(R1,
         case A of
             #{features := Old} -> A#{features := m_27(Old, V)};
@@ -2368,14 +2597,39 @@ d_6(<<146, 3, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
-d_6(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+d_6(<<146, 3, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+    End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
     d_6(R1,
-        A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+        case A of
+            #{features := Old} -> A#{features := m_27(Old, V)};
+            #{} -> A#{features => V}
+        end,
         D,
         O,
         End);
+d_6(<<146, 3, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+    d_6(R1,
+        case A of
+            #{features := Old} -> A#{features := m_27(Old, V)};
+            #{} -> A#{features => V}
+        end,
+        D,
+        O,
+        End);
+d_6(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+    d_6(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_6(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+    End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+    d_6(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_6(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.ExtensionRangeOptions'), O, none),
+    d_6(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_6(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_6(A, O), R};
@@ -2392,33 +2646,38 @@ d_6(Bin, A, D, O, End) ->
     end.
 
 f_6(A0, _O) ->
-    A1 = case A0 of
-             #{declaration := L1} -> A0#{declaration := lists:reverse(L1)};
-             #{} -> A0#{declaration => []}
-         end,
-    A2 = case A1 of
-             #{uninterpreted_option := L2} -> A1#{uninterpreted_option := lists:reverse(L2)};
-             #{} -> A1#{uninterpreted_option => []}
-         end,
-    '$fin_ext'('$fin_unk'(A2)).
+    A1 = A0#{declaration := '$rev'(map_get(declaration, A0)),
+             uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
+    '$fin_ext'('$fin_unk'(A1)).
+
+i_7() -> #{}.
 
 d_7(<<>>, A, _D, O, none) -> {f_7(A, O), <<>>};
 d_7(<<>>, _A, _D, _O, _End) ->
     '$egroup'('google.protobuf.ExtensionRangeOptions.Declaration');
+d_7(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_7(R1, A#{number => V0}, D, O, End);
 d_7(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_7(R1, A#{number => V}, D, O, End);
+d_7(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_7(R1, A#{full_name => V}, D, O, End);
 d_7(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_7(R1, A#{full_name => V}, D, O, End);
+d_7(<<26, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_7(R1, A#{type => V}, D, O, End);
 d_7(<<26, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_7(R1, A#{type => V}, D, O, End);
+d_7(<<40, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_7(R1, A#{reserved => V0 =/= 0}, D, O, End);
 d_7(<<40, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_7(R1, A#{reserved => V}, D, O, End);
+d_7(<<48, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_7(R1, A#{repeated => V0 =/= 0}, D, O, End);
 d_7(<<48, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
@@ -2435,18 +2694,35 @@ d_7(Bin, A, D, O, End) ->
 
 f_7(A0, _O) -> '$fin_unk'(A0).
 
+i_8() -> #{}.
+
 d_8(<<>>, A, _D, O, none) -> {f_8(A, O), <<>>};
 d_8(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FieldDescriptorProto');
+d_8(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{name => V}, D, O, End);
 d_8(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_8(R1, A#{name => V}, D, O, End);
+d_8(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{extendee => V}, D, O, End);
 d_8(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_8(R1, A#{extendee => V}, D, O, End);
+d_8(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_8(R1, A#{number => V0}, D, O, End);
 d_8(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_8(R1, A#{number => V}, D, O, End);
+d_8(<<32, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_12(V0),
+    d_8(R1,
+        case V of
+            _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+            _ -> A#{label => V}
+        end,
+        D,
+        O,
+        End);
 d_8(<<32, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_12('$i32'(V0)),
@@ -2454,6 +2730,16 @@ d_8(<<32, R/binary>> = Bin, A, D, O, End) ->
         case V of
             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
             _ -> A#{label => V}
+        end,
+        D,
+        O,
+        End);
+d_8(<<40, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_13(V0),
+    d_8(R1,
+        case V of
+            _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+            _ -> A#{type => V}
         end,
         D,
         O,
@@ -2469,15 +2755,18 @@ d_8(<<40, R/binary>> = Bin, A, D, O, End) ->
         D,
         O,
         End);
+d_8(<<50, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{type_name => V}, D, O, End);
 d_8(<<50, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_8(R1, A#{type_name => V}, D, O, End);
+d_8(<<58, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{default_value => V}, D, O, End);
 d_8(<<58, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_8(R1, A#{default_value => V}, D, O, End);
-d_8(<<66, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_17(B, #{}, '$depth'(D, 'google.protobuf.FieldDescriptorProto'), O, none),
+d_8(<<66, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_17(B, i_17(), '$depth'(D, 'google.protobuf.FieldDescriptorProto'), O, none),
     d_8(R1,
         case A of
             #{options := Old} -> A#{options := m_17(Old, V)};
@@ -2486,13 +2775,40 @@ d_8(<<66, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_8(<<66, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_17(B, i_17(), '$depth'(D, 'google.protobuf.FieldDescriptorProto'), O, none),
+    d_8(R1,
+        case A of
+            #{options := Old} -> A#{options := m_17(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_8(<<66, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_17(B, i_17(), '$depth'(D, 'google.protobuf.FieldDescriptorProto'), O, none),
+    d_8(R1,
+        case A of
+            #{options := Old} -> A#{options := m_17(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_8(<<72, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{oneof_index => V0}, D, O, End);
 d_8(<<72, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_8(R1, A#{oneof_index => V}, D, O, End);
+d_8(<<82, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{json_name => V}, D, O, End);
 d_8(<<82, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_8(R1, A#{json_name => V}, D, O, End);
+d_8(<<136, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{proto3_optional => V0 =/= 0}, D, O, End);
 d_8(<<136, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
@@ -2520,14 +2836,38 @@ d_8(Bin, A, D, O, End) ->
 
 f_8(A0, _O) -> '$fin_unk'(A0).
 
+i_9() -> #{}.
+
 d_9(<<>>, A, _D, O, none) -> {f_9(A, O), <<>>};
 d_9(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.OneofDescriptorProto');
+d_9(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_9(R1, A#{name => V}, D, O, End);
 d_9(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_9(R1, A#{name => V}, D, O, End);
+d_9(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_20(B, i_20(), '$depth'(D, 'google.protobuf.OneofDescriptorProto'), O, none),
+    d_9(R1,
+        case A of
+            #{options := Old} -> A#{options := m_20(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
+d_9(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_20(B, i_20(), '$depth'(D, 'google.protobuf.OneofDescriptorProto'), O, none),
+    d_9(R1,
+        case A of
+            #{options := Old} -> A#{options := m_20(Old, V)};
+            #{} -> A#{options => V}
+        end,
+        D,
+        O,
+        End);
 d_9(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_20(B, #{}, '$depth'(D, 'google.protobuf.OneofDescriptorProto'), O, none),
+    {V, _} = d_20(B, i_20(), '$depth'(D, 'google.protobuf.OneofDescriptorProto'), O, none),
     d_9(R1,
         case A of
             #{options := Old} -> A#{options := m_20(Old, V)};
@@ -2548,18 +2888,27 @@ d_9(Bin, A, D, O, End) ->
 
 f_9(A0, _O) -> '$fin_unk'(A0).
 
+i_10() -> #{value => [], reserved_range => [], reserved_name => []}.
+
 d_10(<<>>, A, _D, O, none) -> {f_10(A, O), <<>>};
 d_10(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.EnumDescriptorProto');
+d_10(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_10(R1, A#{name => V}, D, O, End);
 d_10(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_10(R1, A#{name => V}, D, O, End);
+d_10(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_12(B, i_12(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1, A#{value := [V | map_get(value, A)]}, D, O, End);
+d_10(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_12(B, i_12(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1, A#{value := [V | map_get(value, A)]}, D, O, End);
 d_10(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_12(B, #{}, '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
-    d_10(R1, A#{value => [V | maps:get(value, A, [])]}, D, O, End);
-d_10(<<26, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_21(B, #{}, '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    {V, _} = d_12(B, i_12(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1, A#{value := [V | map_get(value, A)]}, D, O, End);
+d_10(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_21(B, i_21(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
     d_10(R1,
          case A of
              #{options := Old} -> A#{options := m_21(Old, V)};
@@ -2568,13 +2917,52 @@ d_10(<<26, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
+d_10(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_21(B, i_21(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1,
+         case A of
+             #{options := Old} -> A#{options := m_21(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
+d_10(<<26, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_21(B, i_21(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1,
+         case A of
+             #{options := Old} -> A#{options := m_21(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
+d_10(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_11(B, i_11(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1, A#{reserved_range := [V | map_get(reserved_range, A)]}, D, O, End);
+d_10(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_11(B, i_11(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1, A#{reserved_range := [V | map_get(reserved_range, A)]}, D, O, End);
 d_10(<<34, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_11(B, #{}, '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
-    d_10(R1, A#{reserved_range => [V | maps:get(reserved_range, A, [])]}, D, O, End);
+    {V, _} = d_11(B, i_11(), '$depth'(D, 'google.protobuf.EnumDescriptorProto'), O, none),
+    d_10(R1, A#{reserved_range := [V | map_get(reserved_range, A)]}, D, O, End);
+d_10(<<42, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_10(R1, A#{reserved_name := [V | map_get(reserved_name, A)]}, D, O, End);
 d_10(<<42, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
-    d_10(R1, A#{reserved_name => [V | maps:get(reserved_name, A, [])]}, D, O, End);
+    d_10(R1, A#{reserved_name := [V | map_get(reserved_name, A)]}, D, O, End);
+d_10(<<48, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_21(V0),
+    d_10(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{visibility => V}
+         end,
+         D,
+         O,
+         End);
 d_10(<<48, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_21('$i32'(V0)),
@@ -2597,27 +2985,22 @@ d_10(Bin, A, D, O, End) ->
     end.
 
 f_10(A0, _O) ->
-    A1 = case A0 of
-             #{value := L1} -> A0#{value := lists:reverse(L1)};
-             #{} -> A0#{value => []}
-         end,
-    A2 = case A1 of
-             #{reserved_range := L2} -> A1#{reserved_range := lists:reverse(L2)};
-             #{} -> A1#{reserved_range => []}
-         end,
-    A3 = case A2 of
-             #{reserved_name := L3} -> A2#{reserved_name := lists:reverse(L3)};
-             #{} -> A2#{reserved_name => []}
-         end,
-    '$fin_unk'(A3).
+    A1 = A0#{value := '$rev'(map_get(value, A0)),
+             reserved_range := '$rev'(map_get(reserved_range, A0)),
+             reserved_name := '$rev'(map_get(reserved_name, A0))},
+    '$fin_unk'(A1).
+
+i_11() -> #{}.
 
 d_11(<<>>, A, _D, O, none) -> {f_11(A, O), <<>>};
 d_11(<<>>, _A, _D, _O, _End) ->
     '$egroup'('google.protobuf.EnumDescriptorProto.EnumReservedRange');
+d_11(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_11(R1, A#{start => V0}, D, O, End);
 d_11(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_11(R1, A#{start => V}, D, O, End);
+d_11(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_11(R1, A#{'end' => V0}, D, O, End);
 d_11(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
@@ -2634,18 +3017,55 @@ d_11(Bin, A, D, O, End) ->
 
 f_11(A0, _O) -> '$fin_unk'(A0).
 
+i_12() -> #{}.
+
 d_12(<<>>, A, _D, O, none) -> {f_12(A, O), <<>>};
 d_12(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.EnumValueDescriptorProto');
+d_12(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_12(R1, A#{name => V}, D, O, End);
 d_12(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_12(R1, A#{name => V}, D, O, End);
+d_12(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_12(R1, A#{number => V0}, D, O, End);
 d_12(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_12(R1, A#{number => V}, D, O, End);
+d_12(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_22(B,
+                  i_22(),
+                  '$depth'(D, 'google.protobuf.EnumValueDescriptorProto'),
+                  O,
+                  none),
+    d_12(R1,
+         case A of
+             #{options := Old} -> A#{options := m_22(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
+d_12(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_22(B,
+                  i_22(),
+                  '$depth'(D, 'google.protobuf.EnumValueDescriptorProto'),
+                  O,
+                  none),
+    d_12(R1,
+         case A of
+             #{options := Old} -> A#{options := m_22(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
 d_12(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_22(B, #{}, '$depth'(D, 'google.protobuf.EnumValueDescriptorProto'), O, none),
+    {V, _} = d_22(B,
+                  i_22(),
+                  '$depth'(D, 'google.protobuf.EnumValueDescriptorProto'),
+                  O,
+                  none),
     d_12(R1,
          case A of
              #{options := Old} -> A#{options := m_22(Old, V)};
@@ -2666,18 +3086,48 @@ d_12(Bin, A, D, O, End) ->
 
 f_12(A0, _O) -> '$fin_unk'(A0).
 
+i_13() -> #{method => []}.
+
 d_13(<<>>, A, _D, O, none) -> {f_13(A, O), <<>>};
 d_13(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.ServiceDescriptorProto');
+d_13(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_13(R1, A#{name => V}, D, O, End);
 d_13(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_13(R1, A#{name => V}, D, O, End);
+d_13(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_14(B, i_14(), '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
+    d_13(R1, A#{method := [V | map_get(method, A)]}, D, O, End);
+d_13(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_14(B, i_14(), '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
+    d_13(R1, A#{method := [V | map_get(method, A)]}, D, O, End);
 d_13(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_14(B, #{}, '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
-    d_13(R1, A#{method => [V | maps:get(method, A, [])]}, D, O, End);
+    {V, _} = d_14(B, i_14(), '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
+    d_13(R1, A#{method := [V | map_get(method, A)]}, D, O, End);
+d_13(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_23(B, i_23(), '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
+    d_13(R1,
+         case A of
+             #{options := Old} -> A#{options := m_23(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
+d_13(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_23(B, i_23(), '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
+    d_13(R1,
+         case A of
+             #{options := Old} -> A#{options := m_23(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
 d_13(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_23(B, #{}, '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
+    {V, _} = d_23(B, i_23(), '$depth'(D, 'google.protobuf.ServiceDescriptorProto'), O, none),
     d_13(R1,
          case A of
              #{options := Old} -> A#{options := m_23(Old, V)};
@@ -2697,26 +3147,30 @@ d_13(Bin, A, D, O, End) ->
     end.
 
 f_13(A0, _O) ->
-    A1 = case A0 of
-             #{method := L1} -> A0#{method := lists:reverse(L1)};
-             #{} -> A0#{method => []}
-         end,
+    A1 = A0#{method := '$rev'(map_get(method, A0))},
     '$fin_unk'(A1).
+
+i_14() -> #{}.
 
 d_14(<<>>, A, _D, O, none) -> {f_14(A, O), <<>>};
 d_14(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.MethodDescriptorProto');
+d_14(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_14(R1, A#{name => V}, D, O, End);
 d_14(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_14(R1, A#{name => V}, D, O, End);
+d_14(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_14(R1, A#{input_type => V}, D, O, End);
 d_14(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_14(R1, A#{input_type => V}, D, O, End);
+d_14(<<26, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_14(R1, A#{output_type => V}, D, O, End);
 d_14(<<26, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_14(R1, A#{output_type => V}, D, O, End);
-d_14(<<34, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_24(B, #{}, '$depth'(D, 'google.protobuf.MethodDescriptorProto'), O, none),
+d_14(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_24(B, i_24(), '$depth'(D, 'google.protobuf.MethodDescriptorProto'), O, none),
     d_14(R1,
          case A of
              #{options := Old} -> A#{options := m_24(Old, V)};
@@ -2725,10 +3179,35 @@ d_14(<<34, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
+d_14(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_24(B, i_24(), '$depth'(D, 'google.protobuf.MethodDescriptorProto'), O, none),
+    d_14(R1,
+         case A of
+             #{options := Old} -> A#{options := m_24(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
+d_14(<<34, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_24(B, i_24(), '$depth'(D, 'google.protobuf.MethodDescriptorProto'), O, none),
+    d_14(R1,
+         case A of
+             #{options := Old} -> A#{options := m_24(Old, V)};
+             #{} -> A#{options => V}
+         end,
+         D,
+         O,
+         End);
+d_14(<<40, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_14(R1, A#{client_streaming => V0 =/= 0}, D, O, End);
 d_14(<<40, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_14(R1, A#{client_streaming => V}, D, O, End);
+d_14(<<48, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_14(R1, A#{server_streaming => V0 =/= 0}, D, O, End);
 d_14(<<48, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
@@ -2745,14 +3224,30 @@ d_14(Bin, A, D, O, End) ->
 
 f_14(A0, _O) -> '$fin_unk'(A0).
 
+i_15() -> #{uninterpreted_option => []}.
+
 d_15(<<>>, A, _D, O, none) -> {f_15(A, O), <<>>};
 d_15(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FileOptions');
+d_15(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{java_package => V}, D, O, End);
 d_15(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{java_package => V}, D, O, End);
+d_15(<<66, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{java_outer_classname => V}, D, O, End);
 d_15(<<66, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{java_outer_classname => V}, D, O, End);
+d_15(<<72, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_18(V0),
+    d_15(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{optimize_for => V}
+         end,
+         D,
+         O,
+         End);
 d_15(<<72, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_18('$i32'(V0)),
@@ -2764,65 +3259,96 @@ d_15(<<72, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_15(<<80, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{java_multiple_files => V0 =/= 0}, D, O, End);
 d_15(<<80, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{java_multiple_files => V}, D, O, End);
+d_15(<<90, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{go_package => V}, D, O, End);
 d_15(<<90, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{go_package => V}, D, O, End);
+d_15(<<128, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{cc_generic_services => V0 =/= 0}, D, O, End);
 d_15(<<128, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{cc_generic_services => V}, D, O, End);
+d_15(<<136, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{java_generic_services => V0 =/= 0}, D, O, End);
 d_15(<<136, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{java_generic_services => V}, D, O, End);
+d_15(<<144, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{py_generic_services => V0 =/= 0}, D, O, End);
 d_15(<<144, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{py_generic_services => V}, D, O, End);
+d_15(<<160, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{java_generate_equals_and_hash => V0 =/= 0}, D, O, End);
 d_15(<<160, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{java_generate_equals_and_hash => V}, D, O, End);
+d_15(<<184, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{deprecated => V0 =/= 0}, D, O, End);
 d_15(<<184, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{deprecated => V}, D, O, End);
+d_15(<<216, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{java_string_check_utf8 => V0 =/= 0}, D, O, End);
 d_15(<<216, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{java_string_check_utf8 => V}, D, O, End);
+d_15(<<248, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{cc_enable_arenas => V0 =/= 0}, D, O, End);
 d_15(<<248, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_15(R1, A#{cc_enable_arenas => V}, D, O, End);
+d_15(<<162, 2, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{objc_class_prefix => V}, D, O, End);
 d_15(<<162, 2, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{objc_class_prefix => V}, D, O, End);
+d_15(<<170, 2, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{csharp_namespace => V}, D, O, End);
 d_15(<<170, 2, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{csharp_namespace => V}, D, O, End);
+d_15(<<186, 2, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{swift_prefix => V}, D, O, End);
 d_15(<<186, 2, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{swift_prefix => V}, D, O, End);
+d_15(<<194, 2, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{php_class_prefix => V}, D, O, End);
 d_15(<<194, 2, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{php_class_prefix => V}, D, O, End);
+d_15(<<202, 2, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{php_namespace => V}, D, O, End);
 d_15(<<202, 2, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{php_namespace => V}, D, O, End);
+d_15(<<226, 2, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{php_metadata_namespace => V}, D, O, End);
 d_15(<<226, 2, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{php_metadata_namespace => V}, D, O, End);
+d_15(<<234, 2, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_15(R1, A#{ruby_package => V}, D, O, End);
 d_15(<<234, 2, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_15(R1, A#{ruby_package => V}, D, O, End);
-d_15(<<146, 3, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.FileOptions'), O, none),
+d_15(<<146, 3, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.FileOptions'), O, none),
     d_15(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -2831,14 +3357,39 @@ d_15(<<146, 3, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_15(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.FileOptions'), O, none),
+d_15(<<146, 3, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.FileOptions'), O, none),
     d_15(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
          D,
          O,
          End);
+d_15(<<146, 3, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.FileOptions'), O, none),
+    d_15(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_15(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.FileOptions'), O, none),
+    d_15(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_15(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.FileOptions'), O, none),
+    d_15(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_15(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.FileOptions'), O, none),
+    d_15(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_15(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_15(A, O), R};
@@ -2876,37 +3427,45 @@ d_15(Bin, A, D, O, End) ->
     end.
 
 f_15(A0, _O) ->
-    A1 = case A0 of
-             #{uninterpreted_option := L1} -> A0#{uninterpreted_option := lists:reverse(L1)};
-             #{} -> A0#{uninterpreted_option => []}
-         end,
+    A1 = A0#{uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_16() -> #{uninterpreted_option => []}.
 
 d_16(<<>>, A, _D, O, none) -> {f_16(A, O), <<>>};
 d_16(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.MessageOptions');
+d_16(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_16(R1, A#{message_set_wire_format => V0 =/= 0}, D, O, End);
 d_16(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_16(R1, A#{message_set_wire_format => V}, D, O, End);
+d_16(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_16(R1, A#{no_standard_descriptor_accessor => V0 =/= 0}, D, O, End);
 d_16(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_16(R1, A#{no_standard_descriptor_accessor => V}, D, O, End);
+d_16(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_16(R1, A#{deprecated => V0 =/= 0}, D, O, End);
 d_16(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_16(R1, A#{deprecated => V}, D, O, End);
+d_16(<<56, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_16(R1, A#{map_entry => V0 =/= 0}, D, O, End);
 d_16(<<56, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_16(R1, A#{map_entry => V}, D, O, End);
+d_16(<<88, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_16(R1, A#{deprecated_legacy_json_field_conflicts => V0 =/= 0}, D, O, End);
 d_16(<<88, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_16(R1, A#{deprecated_legacy_json_field_conflicts => V}, D, O, End);
-d_16(<<98, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
+d_16(<<98, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
     d_16(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -2915,14 +3474,38 @@ d_16(<<98, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_16(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
+d_16(<<98, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
     d_16(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
          D,
          O,
          End);
+d_16(<<98, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
+    d_16(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_16(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
+    d_16(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_16(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
+    d_16(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_16(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.MessageOptions'), O, none),
+    d_16(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_16(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_16(A, O), R};
@@ -2946,14 +3529,23 @@ d_16(Bin, A, D, O, End) ->
     end.
 
 f_16(A0, _O) ->
-    A1 = case A0 of
-             #{uninterpreted_option := L1} -> A0#{uninterpreted_option := lists:reverse(L1)};
-             #{} -> A0#{uninterpreted_option => []}
-         end,
+    A1 = A0#{uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_17() -> #{targets => [], edition_defaults => [], uninterpreted_option => []}.
 
 d_17(<<>>, A, _D, O, none) -> {f_17(A, O), <<>>};
 d_17(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FieldOptions');
+d_17(<<8, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_14(V0),
+    d_17(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{ctype => V}
+         end,
+         D,
+         O,
+         End);
 d_17(<<8, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_14('$i32'(V0)),
@@ -2965,18 +3557,34 @@ d_17(<<8, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_17(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_17(R1, A#{packed => V0 =/= 0}, D, O, End);
 d_17(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_17(R1, A#{packed => V}, D, O, End);
+d_17(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_17(R1, A#{deprecated => V0 =/= 0}, D, O, End);
 d_17(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_17(R1, A#{deprecated => V}, D, O, End);
+d_17(<<40, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_17(R1, A#{lazy => V0 =/= 0}, D, O, End);
 d_17(<<40, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_17(R1, A#{lazy => V}, D, O, End);
+d_17(<<48, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_15(V0),
+    d_17(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{jstype => V}
+         end,
+         D,
+         O,
+         End);
 d_17(<<48, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_15('$i32'(V0)),
@@ -2988,18 +3596,34 @@ d_17(<<48, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_17(<<80, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_17(R1, A#{weak => V0 =/= 0}, D, O, End);
 d_17(<<80, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_17(R1, A#{weak => V}, D, O, End);
+d_17(<<120, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_17(R1, A#{unverified_lazy => V0 =/= 0}, D, O, End);
 d_17(<<120, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_17(R1, A#{unverified_lazy => V}, D, O, End);
+d_17(<<128, 1, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_17(R1, A#{debug_redact => V0 =/= 0}, D, O, End);
 d_17(<<128, 1, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_17(R1, A#{debug_redact => V}, D, O, End);
+d_17(<<136, 1, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_16(V0),
+    d_17(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{retention => V}
+         end,
+         D,
+         O,
+         End);
 d_17(<<136, 1, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_16('$i32'(V0)),
@@ -3011,13 +3635,23 @@ d_17(<<136, 1, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_17(<<152, 1, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_17(V0),
+    d_17(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{targets := [V | map_get(targets, A)]}
+         end,
+         D,
+         O,
+         End);
 d_17(<<152, 1, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_17('$i32'(V0)),
     d_17(R1,
          case V of
              _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
-             _ -> A#{targets => [V | maps:get(targets, A, [])]}
+             _ -> A#{targets := [V | map_get(targets, A)]}
          end,
          D,
          O,
@@ -3026,13 +3660,19 @@ d_17(<<154, 1, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     A1 = lists:foldr(fun (I, Ac) -> pe_17_19(I, Ac, O) end, A, '$dp_varint'(B, [])),
     d_17(R1, A1, D, O, End);
+d_17(<<162, 1, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_18(B, i_18(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1, A#{edition_defaults := [V | map_get(edition_defaults, A)]}, D, O, End);
+d_17(<<162, 1, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_18(B, i_18(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1, A#{edition_defaults := [V | map_get(edition_defaults, A)]}, D, O, End);
 d_17(<<162, 1, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_18(B, #{}, '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
-    d_17(R1, A#{edition_defaults => [V | maps:get(edition_defaults, A, [])]}, D, O, End);
-d_17(<<170, 1, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    {V, _} = d_18(B, i_18(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1, A#{edition_defaults := [V | map_get(edition_defaults, A)]}, D, O, End);
+d_17(<<170, 1, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
     d_17(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -3041,9 +3681,30 @@ d_17(<<170, 1, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_17(<<178, 1, R/binary>>, A, D, O, End) ->
+d_17(<<170, 1, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_17(<<170, 1, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_19(B, #{}, '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_17(<<178, 1, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_19(B, i_19(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
     d_17(R1,
          case A of
              #{feature_support := Old} -> A#{feature_support := m_19(Old, V)};
@@ -3052,14 +3713,39 @@ d_17(<<178, 1, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_17(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+d_17(<<178, 1, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_19(B, i_19(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
     d_17(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{feature_support := Old} -> A#{feature_support := m_19(Old, V)};
+             #{} -> A#{feature_support => V}
+         end,
          D,
          O,
          End);
+d_17(<<178, 1, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_19(B, i_19(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1,
+         case A of
+             #{feature_support := Old} -> A#{feature_support := m_19(Old, V)};
+             #{} -> A#{feature_support => V}
+         end,
+         D,
+         O,
+         End);
+d_17(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_17(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_17(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.FieldOptions'), O, none),
+    d_17(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_17(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_17(A, O), R};
@@ -3094,29 +3780,34 @@ pe_17_19(I, A, O) ->
     V = de_17('$i32'(I)),
     case V of
         _ when is_integer(V) -> '$unk'(<<<<152, 1>>/binary, ('$v'(I))/binary>>, A, O);
-        _ -> A#{targets => [V | maps:get(targets, A, [])]}
+        _ -> A#{targets := [V | map_get(targets, A)]}
     end.
 
 f_17(A0, _O) ->
-    A1 = case A0 of
-             #{targets := L1} -> A0#{targets := lists:reverse(L1)};
-             #{} -> A0#{targets => []}
-         end,
-    A2 = case A1 of
-             #{edition_defaults := L2} -> A1#{edition_defaults := lists:reverse(L2)};
-             #{} -> A1#{edition_defaults => []}
-         end,
-    A3 = case A2 of
-             #{uninterpreted_option := L3} -> A2#{uninterpreted_option := lists:reverse(L3)};
-             #{} -> A2#{uninterpreted_option => []}
-         end,
-    '$fin_ext'('$fin_unk'(A3)).
+    A1 = A0#{targets := '$rev'(map_get(targets, A0)),
+             edition_defaults := '$rev'(map_get(edition_defaults, A0)),
+             uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
+    '$fin_ext'('$fin_unk'(A1)).
+
+i_18() -> #{}.
 
 d_18(<<>>, A, _D, O, none) -> {f_18(A, O), <<>>};
 d_18(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FieldOptions.EditionDefault');
+d_18(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_18(R1, A#{value => V}, D, O, End);
 d_18(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_18(R1, A#{value => V}, D, O, End);
+d_18(<<24, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_18(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{edition => V}
+         end,
+         D,
+         O,
+         End);
 d_18(<<24, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_1('$i32'(V0)),
@@ -3140,8 +3831,20 @@ d_18(Bin, A, D, O, End) ->
 
 f_18(A0, _O) -> '$fin_unk'(A0).
 
+i_19() -> #{}.
+
 d_19(<<>>, A, _D, O, none) -> {f_19(A, O), <<>>};
 d_19(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FieldOptions.FeatureSupport');
+d_19(<<8, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_19(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{edition_introduced => V}
+         end,
+         D,
+         O,
+         End);
 d_19(<<8, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_1('$i32'(V0)),
@@ -3149,6 +3852,16 @@ d_19(<<8, R/binary>> = Bin, A, D, O, End) ->
          case V of
              _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
              _ -> A#{edition_introduced => V}
+         end,
+         D,
+         O,
+         End);
+d_19(<<16, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_19(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{edition_deprecated => V}
          end,
          D,
          O,
@@ -3164,9 +3877,21 @@ d_19(<<16, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_19(<<26, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_19(R1, A#{deprecation_warning => V}, D, O, End);
 d_19(<<26, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_19(R1, A#{deprecation_warning => V}, D, O, End);
+d_19(<<32, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_19(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{edition_removed => V}
+         end,
+         D,
+         O,
+         End);
 d_19(<<32, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_1('$i32'(V0)),
@@ -3178,6 +3903,8 @@ d_19(<<32, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_19(<<42, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_19(R1, A#{removal_error => V}, D, O, End);
 d_19(<<42, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_19(R1, A#{removal_error => V}, D, O, End);
@@ -3193,11 +3920,12 @@ d_19(Bin, A, D, O, End) ->
 
 f_19(A0, _O) -> '$fin_unk'(A0).
 
+i_20() -> #{uninterpreted_option => []}.
+
 d_20(<<>>, A, _D, O, none) -> {f_20(A, O), <<>>};
 d_20(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.OneofOptions');
-d_20(<<10, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
+d_20(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
     d_20(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -3206,14 +3934,38 @@ d_20(<<10, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_20(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
+d_20(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
     d_20(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
          D,
          O,
          End);
+d_20(<<10, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
+    d_20(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_20(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
+    d_20(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_20(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
+    d_20(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_20(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.OneofOptions'), O, none),
+    d_20(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_20(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_20(A, O), R};
@@ -3230,29 +3982,33 @@ d_20(Bin, A, D, O, End) ->
     end.
 
 f_20(A0, _O) ->
-    A1 = case A0 of
-             #{uninterpreted_option := L1} -> A0#{uninterpreted_option := lists:reverse(L1)};
-             #{} -> A0#{uninterpreted_option => []}
-         end,
+    A1 = A0#{uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_21() -> #{uninterpreted_option => []}.
 
 d_21(<<>>, A, _D, O, none) -> {f_21(A, O), <<>>};
 d_21(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.EnumOptions');
+d_21(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_21(R1, A#{allow_alias => V0 =/= 0}, D, O, End);
 d_21(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_21(R1, A#{allow_alias => V}, D, O, End);
+d_21(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_21(R1, A#{deprecated => V0 =/= 0}, D, O, End);
 d_21(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_21(R1, A#{deprecated => V}, D, O, End);
+d_21(<<48, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_21(R1, A#{deprecated_legacy_json_field_conflicts => V0 =/= 0}, D, O, End);
 d_21(<<48, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_21(R1, A#{deprecated_legacy_json_field_conflicts => V}, D, O, End);
-d_21(<<58, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
+d_21(<<58, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
     d_21(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -3261,14 +4017,38 @@ d_21(<<58, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_21(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
+d_21(<<58, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
     d_21(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
          D,
          O,
          End);
+d_21(<<58, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
+    d_21(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_21(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
+    d_21(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_21(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
+    d_21(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_21(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.EnumOptions'), O, none),
+    d_21(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_21(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_21(A, O), R};
@@ -3285,21 +4065,21 @@ d_21(Bin, A, D, O, End) ->
     end.
 
 f_21(A0, _O) ->
-    A1 = case A0 of
-             #{uninterpreted_option := L1} -> A0#{uninterpreted_option := lists:reverse(L1)};
-             #{} -> A0#{uninterpreted_option => []}
-         end,
+    A1 = A0#{uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_22() -> #{uninterpreted_option => []}.
 
 d_22(<<>>, A, _D, O, none) -> {f_22(A, O), <<>>};
 d_22(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.EnumValueOptions');
+d_22(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_22(R1, A#{deprecated => V0 =/= 0}, D, O, End);
 d_22(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_22(R1, A#{deprecated => V}, D, O, End);
-d_22(<<18, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+d_22(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
     d_22(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -3308,13 +4088,35 @@ d_22(<<18, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
+d_22(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+    d_22(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_22(<<18, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+    d_22(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_22(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_22(R1, A#{debug_redact => V0 =/= 0}, D, O, End);
 d_22(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_22(R1, A#{debug_redact => V}, D, O, End);
-d_22(<<34, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_19(B, #{}, '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+d_22(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_19(B, i_19(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
     d_22(R1,
          case A of
              #{feature_support := Old} -> A#{feature_support := m_19(Old, V)};
@@ -3323,14 +4125,38 @@ d_22(<<34, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_22(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+d_22(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_19(B, i_19(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
     d_22(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{feature_support := Old} -> A#{feature_support := m_19(Old, V)};
+             #{} -> A#{feature_support => V}
+         end,
          D,
          O,
          End);
+d_22(<<34, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_19(B, i_19(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+    d_22(R1,
+         case A of
+             #{feature_support := Old} -> A#{feature_support := m_19(Old, V)};
+             #{} -> A#{feature_support => V}
+         end,
+         D,
+         O,
+         End);
+d_22(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+    d_22(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_22(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+    d_22(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_22(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.EnumValueOptions'), O, none),
+    d_22(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_22(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_22(A, O), R};
@@ -3347,21 +4173,21 @@ d_22(Bin, A, D, O, End) ->
     end.
 
 f_22(A0, _O) ->
-    A1 = case A0 of
-             #{uninterpreted_option := L1} -> A0#{uninterpreted_option := lists:reverse(L1)};
-             #{} -> A0#{uninterpreted_option => []}
-         end,
+    A1 = A0#{uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_23() -> #{uninterpreted_option => []}.
 
 d_23(<<>>, A, _D, O, none) -> {f_23(A, O), <<>>};
 d_23(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.ServiceOptions');
+d_23(<<136, 2, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_23(R1, A#{deprecated => V0 =/= 0}, D, O, End);
 d_23(<<136, 2, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_23(R1, A#{deprecated => V}, D, O, End);
-d_23(<<146, 2, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
+d_23(<<146, 2, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
     d_23(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -3370,14 +4196,39 @@ d_23(<<146, 2, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_23(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
+d_23(<<146, 2, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
     d_23(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
          D,
          O,
          End);
+d_23(<<146, 2, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
+    d_23(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_23(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
+    d_23(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_23(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
+    d_23(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_23(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.ServiceOptions'), O, none),
+    d_23(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_23(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_23(A, O), R};
@@ -3394,18 +4245,29 @@ d_23(Bin, A, D, O, End) ->
     end.
 
 f_23(A0, _O) ->
-    A1 = case A0 of
-             #{uninterpreted_option := L1} -> A0#{uninterpreted_option := lists:reverse(L1)};
-             #{} -> A0#{uninterpreted_option => []}
-         end,
+    A1 = A0#{uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_24() -> #{uninterpreted_option => []}.
 
 d_24(<<>>, A, _D, O, none) -> {f_24(A, O), <<>>};
 d_24(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.MethodOptions');
+d_24(<<136, 2, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_24(R1, A#{deprecated => V0 =/= 0}, D, O, End);
 d_24(<<136, 2, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
     d_24(R1, A#{deprecated => V}, D, O, End);
+d_24(<<144, 2, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_20(V0),
+    d_24(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{idempotency_level => V}
+         end,
+         D,
+         O,
+         End);
 d_24(<<144, 2, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_20('$i32'(V0)),
@@ -3417,9 +4279,8 @@ d_24(<<144, 2, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
-d_24(<<154, 2, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_27(B, #{}, '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
+d_24(<<154, 2, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
     d_24(R1,
          case A of
              #{features := Old} -> A#{features := m_27(Old, V)};
@@ -3428,14 +4289,39 @@ d_24(<<154, 2, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
-d_24(<<186, 62, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
-    {V, _} = d_25(B, #{}, '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
+d_24(<<154, 2, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
     d_24(R1,
-         A#{uninterpreted_option => [V | maps:get(uninterpreted_option, A, [])]},
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
          D,
          O,
          End);
+d_24(<<154, 2, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B, i_27(), '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
+    d_24(R1,
+         case A of
+             #{features := Old} -> A#{features := m_27(Old, V)};
+             #{} -> A#{features => V}
+         end,
+         D,
+         O,
+         End);
+d_24(<<186, 62, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
+    d_24(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_24(<<186, 62, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+     End) ->
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
+    d_24(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
+d_24(<<186, 62, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_25(B, i_25(), '$depth'(D, 'google.protobuf.MethodOptions'), O, none),
+    d_24(R1, A#{uninterpreted_option := [V | map_get(uninterpreted_option, A)]}, D, O, End);
 d_24(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_24(A, O), R};
@@ -3452,35 +4338,52 @@ d_24(Bin, A, D, O, End) ->
     end.
 
 f_24(A0, _O) ->
-    A1 = case A0 of
-             #{uninterpreted_option := L1} -> A0#{uninterpreted_option := lists:reverse(L1)};
-             #{} -> A0#{uninterpreted_option => []}
-         end,
+    A1 = A0#{uninterpreted_option := '$rev'(map_get(uninterpreted_option, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_25() -> #{name => []}.
 
 d_25(<<>>, A, _D, O, none) -> {f_25(A, O), <<>>};
 d_25(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.UninterpretedOption');
+d_25(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_26(B, i_26(), '$depth'(D, 'google.protobuf.UninterpretedOption'), O, none),
+    d_25(R1, A#{name := [V | map_get(name, A)]}, D, O, End);
+d_25(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_26(B, i_26(), '$depth'(D, 'google.protobuf.UninterpretedOption'), O, none),
+    d_25(R1, A#{name := [V | map_get(name, A)]}, D, O, End);
 d_25(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_26(B, #{}, '$depth'(D, 'google.protobuf.UninterpretedOption'), O, none),
-    d_25(R1, A#{name => [V | maps:get(name, A, [])]}, D, O, End);
+    {V, _} = d_26(B, i_26(), '$depth'(D, 'google.protobuf.UninterpretedOption'), O, none),
+    d_25(R1, A#{name := [V | map_get(name, A)]}, D, O, End);
+d_25(<<26, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_25(R1, A#{identifier_value => V}, D, O, End);
 d_25(<<26, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_25(R1, A#{identifier_value => V}, D, O, End);
+d_25(<<32, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_25(R1, A#{positive_int_value => V0}, D, O, End);
 d_25(<<32, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0,
     d_25(R1, A#{positive_int_value => V}, D, O, End);
+d_25(<<40, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_25(R1, A#{negative_int_value => V0}, D, O, End);
 d_25(<<40, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i64'(V0),
     d_25(R1, A#{negative_int_value => V}, D, O, End);
+d_25(<<49, V:64/float-little, R1/binary>>, A, D, O, End) ->
+    d_25(R1, A#{double_value => V}, D, O, End);
 d_25(<<49, R/binary>>, A, D, O, End) ->
     {V, R1} = '$df64'(R),
     d_25(R1, A#{double_value => V}, D, O, End);
+d_25(<<58, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_25(R1, A#{string_value => V}, D, O, End);
 d_25(<<58, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_25(R1, A#{string_value => V}, D, O, End);
+d_25(<<66, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_25(R1, A#{aggregate_value => V}, D, O, End);
 d_25(<<66, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_25(R1, A#{aggregate_value => V}, D, O, End);
@@ -3502,17 +4405,20 @@ d_25(Bin, A, D, O, End) ->
     end.
 
 f_25(A0, _O) ->
-    A1 = case A0 of
-             #{name := L1} -> A0#{name := lists:reverse(L1)};
-             #{} -> A0#{name => []}
-         end,
+    A1 = A0#{name := '$rev'(map_get(name, A0))},
     '$fin_unk'(A1).
+
+i_26() -> #{}.
 
 d_26(<<>>, A, _D, O, none) -> {f_26(A, O), <<>>};
 d_26(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.UninterpretedOption.NamePart');
+d_26(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_26(R1, A#{name_part => V}, D, O, End);
 d_26(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_26(R1, A#{name_part => V}, D, O, End);
+d_26(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_26(R1, A#{is_extension => V0 =/= 0}, D, O, End);
 d_26(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
@@ -3533,8 +4439,20 @@ f_26(A0, O) ->
            'google.protobuf.UninterpretedOption.NamePart',
            O).
 
+i_27() -> #{}.
+
 d_27(<<>>, A, _D, O, none) -> {f_27(A, O), <<>>};
 d_27(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FeatureSet');
+d_27(<<8, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_5(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{field_presence => V}
+         end,
+         D,
+         O,
+         End);
 d_27(<<8, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_5('$i32'(V0)),
@@ -3542,6 +4460,16 @@ d_27(<<8, R/binary>> = Bin, A, D, O, End) ->
          case V of
              _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
              _ -> A#{field_presence => V}
+         end,
+         D,
+         O,
+         End);
+d_27(<<16, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_4(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{enum_type => V}
          end,
          D,
          O,
@@ -3557,6 +4485,16 @@ d_27(<<16, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_27(<<24, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_9(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{repeated_field_encoding => V}
+         end,
+         D,
+         O,
+         End);
 d_27(<<24, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_9('$i32'(V0)),
@@ -3564,6 +4502,16 @@ d_27(<<24, R/binary>> = Bin, A, D, O, End) ->
          case V of
              _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
              _ -> A#{repeated_field_encoding => V}
+         end,
+         D,
+         O,
+         End);
+d_27(<<32, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_10(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{utf8_validation => V}
          end,
          D,
          O,
@@ -3579,6 +4527,16 @@ d_27(<<32, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_27(<<40, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_7(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{message_encoding => V}
+         end,
+         D,
+         O,
+         End);
 d_27(<<40, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_7('$i32'(V0)),
@@ -3586,6 +4544,16 @@ d_27(<<40, R/binary>> = Bin, A, D, O, End) ->
          case V of
              _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
              _ -> A#{message_encoding => V}
+         end,
+         D,
+         O,
+         End);
+d_27(<<48, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_6(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{json_format => V}
          end,
          D,
          O,
@@ -3601,6 +4569,16 @@ d_27(<<48, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_27(<<56, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_3(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{enforce_naming_style => V}
+         end,
+         D,
+         O,
+         End);
 d_27(<<56, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_3('$i32'(V0)),
@@ -3612,6 +4590,16 @@ d_27(<<56, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
+d_27(<<64, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_11(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{default_symbol_visibility => V}
+         end,
+         D,
+         O,
+         End);
 d_27(<<64, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_11('$i32'(V0)),
@@ -3619,6 +4607,16 @@ d_27(<<64, R/binary>> = Bin, A, D, O, End) ->
          case V of
              _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
              _ -> A#{default_symbol_visibility => V}
+         end,
+         D,
+         O,
+         End);
+d_27(<<72, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_8(V0),
+    d_27(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{enforce_proto_limits => V}
          end,
          D,
          O,
@@ -3662,6 +4660,8 @@ d_27(Bin, A, D, O, End) ->
 
 f_27(A0, _O) -> '$fin_ext'('$fin_unk'(A0)).
 
+i_28() -> #{}.
+
 d_28(<<>>, A, _D, O, none) -> {f_28(A, O), <<>>};
 d_28(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FeatureSet.VisibilityFeature');
 d_28(Bin, A, D, O, End) ->
@@ -3673,6 +4673,8 @@ d_28(Bin, A, D, O, End) ->
     end.
 
 f_28(A0, _O) -> '$fin_unk'(A0).
+
+i_29() -> #{}.
 
 d_29(<<>>, A, _D, O, none) -> {f_29(A, O), <<>>};
 d_29(<<>>, _A, _D, _O, _End) ->
@@ -3687,12 +4689,30 @@ d_29(Bin, A, D, O, End) ->
 
 f_29(A0, _O) -> '$fin_unk'(A0).
 
+i_30() -> #{defaults => []}.
+
 d_30(<<>>, A, _D, O, none) -> {f_30(A, O), <<>>};
 d_30(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FeatureSetDefaults');
+d_30(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_31(B, i_31(), '$depth'(D, 'google.protobuf.FeatureSetDefaults'), O, none),
+    d_30(R1, A#{defaults := [V | map_get(defaults, A)]}, D, O, End);
+d_30(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_31(B, i_31(), '$depth'(D, 'google.protobuf.FeatureSetDefaults'), O, none),
+    d_30(R1, A#{defaults := [V | map_get(defaults, A)]}, D, O, End);
 d_30(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_31(B, #{}, '$depth'(D, 'google.protobuf.FeatureSetDefaults'), O, none),
-    d_30(R1, A#{defaults => [V | maps:get(defaults, A, [])]}, D, O, End);
+    {V, _} = d_31(B, i_31(), '$depth'(D, 'google.protobuf.FeatureSetDefaults'), O, none),
+    d_30(R1, A#{defaults := [V | map_get(defaults, A)]}, D, O, End);
+d_30(<<32, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_30(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{minimum_edition => V}
+         end,
+         D,
+         O,
+         End);
 d_30(<<32, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_1('$i32'(V0)),
@@ -3700,6 +4720,16 @@ d_30(<<32, R/binary>> = Bin, A, D, O, End) ->
          case V of
              _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
              _ -> A#{minimum_edition => V}
+         end,
+         D,
+         O,
+         End);
+d_30(<<40, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_30(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{maximum_edition => V}
          end,
          D,
          O,
@@ -3726,15 +4756,24 @@ d_30(Bin, A, D, O, End) ->
     end.
 
 f_30(A0, _O) ->
-    A1 = case A0 of
-             #{defaults := L1} -> A0#{defaults := lists:reverse(L1)};
-             #{} -> A0#{defaults => []}
-         end,
+    A1 = A0#{defaults := '$rev'(map_get(defaults, A0))},
     '$fin_unk'(A1).
+
+i_31() -> #{}.
 
 d_31(<<>>, A, _D, O, none) -> {f_31(A, O), <<>>};
 d_31(<<>>, _A, _D, _O, _End) ->
     '$egroup'('google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault');
+d_31(<<24, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_1(V0),
+    d_31(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{edition => V}
+         end,
+         D,
+         O,
+         End);
 d_31(<<24, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_1('$i32'(V0)),
@@ -3746,10 +4785,9 @@ d_31(<<24, R/binary>> = Bin, A, D, O, End) ->
          D,
          O,
          End);
-d_31(<<34, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
+d_31(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_27(B,
-                  #{},
+                  i_27(),
                   '$depth'(D, 'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault'),
                   O,
                   none),
@@ -3761,10 +4799,67 @@ d_31(<<34, R/binary>>, A, D, O, End) ->
          D,
          O,
          End);
+d_31(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B,
+                  i_27(),
+                  '$depth'(D, 'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault'),
+                  O,
+                  none),
+    d_31(R1,
+         case A of
+             #{overridable_features := Old} -> A#{overridable_features := m_27(Old, V)};
+             #{} -> A#{overridable_features => V}
+         end,
+         D,
+         O,
+         End);
+d_31(<<34, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_27(B,
+                  i_27(),
+                  '$depth'(D, 'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault'),
+                  O,
+                  none),
+    d_31(R1,
+         case A of
+             #{overridable_features := Old} -> A#{overridable_features := m_27(Old, V)};
+             #{} -> A#{overridable_features => V}
+         end,
+         D,
+         O,
+         End);
+d_31(<<42, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B,
+                  i_27(),
+                  '$depth'(D, 'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault'),
+                  O,
+                  none),
+    d_31(R1,
+         case A of
+             #{fixed_features := Old} -> A#{fixed_features := m_27(Old, V)};
+             #{} -> A#{fixed_features => V}
+         end,
+         D,
+         O,
+         End);
+d_31(<<42, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_27(B,
+                  i_27(),
+                  '$depth'(D, 'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault'),
+                  O,
+                  none),
+    d_31(R1,
+         case A of
+             #{fixed_features := Old} -> A#{fixed_features := m_27(Old, V)};
+             #{} -> A#{fixed_features => V}
+         end,
+         D,
+         O,
+         End);
 d_31(<<42, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = d_27(B,
-                  #{},
+                  i_27(),
                   '$depth'(D, 'google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault'),
                   O,
                   none),
@@ -3788,12 +4883,20 @@ d_31(Bin, A, D, O, End) ->
 
 f_31(A0, _O) -> '$fin_unk'(A0).
 
+i_32() -> #{location => []}.
+
 d_32(<<>>, A, _D, O, none) -> {f_32(A, O), <<>>};
 d_32(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.SourceCodeInfo');
+d_32(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_33(B, i_33(), '$depth'(D, 'google.protobuf.SourceCodeInfo'), O, none),
+    d_32(R1, A#{location := [V | map_get(location, A)]}, D, O, End);
+d_32(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_33(B, i_33(), '$depth'(D, 'google.protobuf.SourceCodeInfo'), O, none),
+    d_32(R1, A#{location := [V | map_get(location, A)]}, D, O, End);
 d_32(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_33(B, #{}, '$depth'(D, 'google.protobuf.SourceCodeInfo'), O, none),
-    d_32(R1, A#{location => [V | maps:get(location, A, [])]}, D, O, End);
+    {V, _} = d_33(B, i_33(), '$depth'(D, 'google.protobuf.SourceCodeInfo'), O, none),
+    d_32(R1, A#{location := [V | map_get(location, A)]}, D, O, End);
 d_32(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_32(A, O), R};
@@ -3809,38 +4912,51 @@ d_32(Bin, A, D, O, End) ->
     end.
 
 f_32(A0, _O) ->
-    A1 = case A0 of
-             #{location := L1} -> A0#{location := lists:reverse(L1)};
-             #{} -> A0#{location => []}
-         end,
+    A1 = A0#{location := '$rev'(map_get(location, A0))},
     '$fin_ext'('$fin_unk'(A1)).
+
+i_33() -> #{path => [], span => [], leading_detached_comments => []}.
 
 d_33(<<>>, A, _D, O, none) -> {f_33(A, O), <<>>};
 d_33(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.SourceCodeInfo.Location');
+d_33(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_33(R1, A#{path := [V0 | map_get(path, A)]}, D, O, End);
 d_33(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_33(R1, A#{path => [V | maps:get(path, A, [])]}, D, O, End);
+    d_33(R1, A#{path := [V | map_get(path, A)]}, D, O, End);
 d_33(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    d_33(R1, A#{path => '$dp_int32'(B, maps:get(path, A, []))}, D, O, End);
+    d_33(R1, A#{path := '$dp_int32'(B, map_get(path, A))}, D, O, End);
+d_33(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_33(R1, A#{span := [V0 | map_get(span, A)]}, D, O, End);
 d_33(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_33(R1, A#{span => [V | maps:get(span, A, [])]}, D, O, End);
+    d_33(R1, A#{span := [V | map_get(span, A)]}, D, O, End);
 d_33(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    d_33(R1, A#{span => '$dp_int32'(B, maps:get(span, A, []))}, D, O, End);
+    d_33(R1, A#{span := '$dp_int32'(B, map_get(span, A))}, D, O, End);
+d_33(<<26, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_33(R1, A#{leading_comments => V}, D, O, End);
 d_33(<<26, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_33(R1, A#{leading_comments => V}, D, O, End);
+d_33(<<34, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_33(R1, A#{trailing_comments => V}, D, O, End);
 d_33(<<34, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_33(R1, A#{trailing_comments => V}, D, O, End);
+d_33(<<50, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_33(R1,
+         A#{leading_detached_comments := [V | map_get(leading_detached_comments, A)]},
+         D,
+         O,
+         End);
 d_33(<<50, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_33(R1,
-         A#{leading_detached_comments => [V | maps:get(leading_detached_comments, A, [])]},
+         A#{leading_detached_comments := [V | map_get(leading_detached_comments, A)]},
          D,
          O,
          End);
@@ -3862,27 +4978,24 @@ d_33(Bin, A, D, O, End) ->
     end.
 
 f_33(A0, _O) ->
-    A1 = case A0 of
-             #{path := L1} -> A0#{path := lists:reverse(L1)};
-             #{} -> A0#{path => []}
-         end,
-    A2 = case A1 of
-             #{span := L2} -> A1#{span := lists:reverse(L2)};
-             #{} -> A1#{span => []}
-         end,
-    A3 = case A2 of
-             #{leading_detached_comments := L3} ->
-                 A2#{leading_detached_comments := lists:reverse(L3)};
-             #{} -> A2#{leading_detached_comments => []}
-         end,
-    '$fin_unk'(A3).
+    A1 = A0#{path := '$rev'(map_get(path, A0)), span := '$rev'(map_get(span, A0)),
+             leading_detached_comments := '$rev'(map_get(leading_detached_comments, A0))},
+    '$fin_unk'(A1).
+
+i_34() -> #{annotation => []}.
 
 d_34(<<>>, A, _D, O, none) -> {f_34(A, O), <<>>};
 d_34(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.GeneratedCodeInfo');
+d_34(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_35(B, i_35(), '$depth'(D, 'google.protobuf.GeneratedCodeInfo'), O, none),
+    d_34(R1, A#{annotation := [V | map_get(annotation, A)]}, D, O, End);
+d_34(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_35(B, i_35(), '$depth'(D, 'google.protobuf.GeneratedCodeInfo'), O, none),
+    d_34(R1, A#{annotation := [V | map_get(annotation, A)]}, D, O, End);
 d_34(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_35(B, #{}, '$depth'(D, 'google.protobuf.GeneratedCodeInfo'), O, none),
-    d_34(R1, A#{annotation => [V | maps:get(annotation, A, [])]}, D, O, End);
+    {V, _} = d_35(B, i_35(), '$depth'(D, 'google.protobuf.GeneratedCodeInfo'), O, none),
+    d_34(R1, A#{annotation := [V | map_get(annotation, A)]}, D, O, End);
 d_34(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_34(A, O), R};
@@ -3893,32 +5006,48 @@ d_34(Bin, A, D, O, End) ->
     end.
 
 f_34(A0, _O) ->
-    A1 = case A0 of
-             #{annotation := L1} -> A0#{annotation := lists:reverse(L1)};
-             #{} -> A0#{annotation => []}
-         end,
+    A1 = A0#{annotation := '$rev'(map_get(annotation, A0))},
     '$fin_unk'(A1).
+
+i_35() -> #{path => []}.
 
 d_35(<<>>, A, _D, O, none) -> {f_35(A, O), <<>>};
 d_35(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.GeneratedCodeInfo.Annotation');
+d_35(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_35(R1, A#{path := [V0 | map_get(path, A)]}, D, O, End);
 d_35(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_35(R1, A#{path => [V | maps:get(path, A, [])]}, D, O, End);
+    d_35(R1, A#{path := [V | map_get(path, A)]}, D, O, End);
 d_35(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    d_35(R1, A#{path => '$dp_int32'(B, maps:get(path, A, []))}, D, O, End);
+    d_35(R1, A#{path := '$dp_int32'(B, map_get(path, A))}, D, O, End);
+d_35(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_35(R1, A#{source_file => V}, D, O, End);
 d_35(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_35(R1, A#{source_file => V}, D, O, End);
+d_35(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_35(R1, A#{'begin' => V0}, D, O, End);
 d_35(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_35(R1, A#{'begin' => V}, D, O, End);
+d_35(<<32, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_35(R1, A#{'end' => V0}, D, O, End);
 d_35(<<32, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_35(R1, A#{'end' => V}, D, O, End);
+d_35(<<40, 0:1, V0:7, R1/binary>> = Bin, A, D, O, End) ->
+    V = de_19(V0),
+    d_35(R1,
+         case V of
+             _ when is_integer(V) -> '$unk'('$raw'(Bin, R1), A, O);
+             _ -> A#{semantic => V}
+         end,
+         D,
+         O,
+         End);
 d_35(<<40, R/binary>> = Bin, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_19('$i32'(V0)),
@@ -3941,10 +5070,7 @@ d_35(Bin, A, D, O, End) ->
     end.
 
 f_35(A0, _O) ->
-    A1 = case A0 of
-             #{path := L1} -> A0#{path := lists:reverse(L1)};
-             #{} -> A0#{path => []}
-         end,
+    A1 = A0#{path := '$rev'(map_get(path, A0))},
     '$fin_unk'(A1).
 
 de_1(0) -> 'EDITION_UNKNOWN';
@@ -7166,9 +8292,42 @@ from_json(Term, Name, Opts) ->
 '$ext'(_, _Msg, _S, _E, _O) -> [].
 
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X1 bsl 7 bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
-    {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7,
+        R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1,
+        X7:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 0:1, X8:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49)
+         bor (X8 bsl 56),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) ->
+    {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+          (X6 bsl 42)
+          bor (X7 bsl 49)
+          bor (X8 bsl 56)
+          bor (X9 bsl 63))
+         band 18446744073709551615,
+     R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 
 '$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
@@ -7247,6 +8406,10 @@ from_json(Term, Name, Opts) ->
                     X)};
 '$fin_ext'(A) -> A.
 
+'$rev'([]) -> [];
+'$rev'([_] = L) -> L;
+'$rev'(L) -> lists:reverse(L).
+
 '$depth'(0, Msg) -> erlang:error({protobuf_decode, max_depth, #{message => Msg}});
 '$depth'(D, _Msg) -> D - 1.
 
@@ -7271,12 +8434,18 @@ from_json(Term, Name, Opts) ->
 
 '$dp_int32'(<<>>, Acc) -> Acc;
 '$dp_int32'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_int32'(R, [X | Acc]);
+'$dp_int32'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) ->
+    X = X1 bsl 7 bor X0,
+    '$dp_int32'(R, [X | Acc]);
 '$dp_int32'(B, Acc) ->
     {V, R} = '$dv'(B),
     '$dp_int32'(R, ['$i32'(V) | Acc]).
 
 '$dp_varint'(<<>>, Acc) -> Acc;
 '$dp_varint'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_varint'(R, [X | Acc]);
+'$dp_varint'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) ->
+    X = X1 bsl 7 bor X0,
+    '$dp_varint'(R, [X | Acc]);
 '$dp_varint'(B, Acc) ->
     {V, R} = '$dv'(B),
     '$dp_varint'(R, [V | Acc]).

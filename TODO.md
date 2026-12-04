@@ -41,7 +41,8 @@ M0～M11 已完成（M11 = c75dfe4）；M12 的部分条目也已完成（见 ta
 - [x] 基准补一组 grpcbox 调大 `initial_window_size` 后的 256 KiB 数据（现在它的 interop 配置固定 64 KiB，对它不完全公平）。
   → 已做：`test/bench/run.sh` 加了 `grpcbox_bigwin` 对照（窗口 1 MiB），实测 **rps 没变**（575 → 537），
   说明 256 KiB 的差距不是流控窗口造成的；designs/bench-grpc.md 的观察 2 已改。
-- [ ] **生成代码解码提速**：目前是 gpb 的 0.5～0.7 倍；字段放进函数参数、最后一次构造 map，值的 varint 内联进函数头。
+- [x] **生成代码解码提速**：由 gpb 的 0.5～0.7 倍提到 0.8～0.9 倍（Tree 超过 gpb）；做法见 designs/bench-protobuf.md。
+  剩下的差距主要是 string 的 UTF-8 校验（gpb 缺省不校验）。字段放进函数参数没做（改动大、收益已不明显）。
   （[bench-protobuf.md](designs/bench-protobuf.md)）
 
 ## 客户端

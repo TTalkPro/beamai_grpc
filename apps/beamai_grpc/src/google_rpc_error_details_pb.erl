@@ -43,6 +43,25 @@
               'google.rpc.Help.Link'/0,
               'google.rpc.LocalizedMessage'/0]).
 
+-compile({inline,
+          [{i_1, 0},
+           {i_3, 0},
+           {i_4, 0},
+           {i_5, 0},
+           {i_6, 0},
+           {i_8, 0},
+           {i_9, 0},
+           {i_10, 0},
+           {i_11, 0},
+           {i_12, 0},
+           {i_13, 0},
+           {i_14, 0},
+           {i_15, 0},
+           {i_16, 0},
+           {'$depth', 2},
+           {'$fin_unk', 1},
+           {'$rev', 1}]}).
+
 -type 'google.rpc.ErrorInfo'() :: #{reason => unicode:unicode_binary(),
                                     domain => unicode:unicode_binary(),
                                     metadata =>
@@ -433,6 +452,13 @@ e_16(Msg, _O) ->
 
 -spec decode_msg(binary(), atom(), list() | map()) -> map().
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
@@ -445,40 +471,54 @@ decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
 -spec '$decode'(binary(), atom(), non_neg_integer(), map(),
                 none | pos_integer()) -> {map(), binary()}.
 
-'$decode'(Bin, 'google.rpc.ErrorInfo', D, O, End) -> d_1(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.RetryInfo', D, O, End) -> d_3(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.DebugInfo', D, O, End) -> d_4(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.QuotaFailure', D, O, End) -> d_5(Bin, #{}, D, O, End);
+'$decode'(Bin, 'google.rpc.ErrorInfo', D, O, End) -> d_1(Bin, i_1(), D, O, End);
+'$decode'(Bin, 'google.rpc.RetryInfo', D, O, End) -> d_3(Bin, i_3(), D, O, End);
+'$decode'(Bin, 'google.rpc.DebugInfo', D, O, End) -> d_4(Bin, i_4(), D, O, End);
+'$decode'(Bin, 'google.rpc.QuotaFailure', D, O, End) -> d_5(Bin, i_5(), D, O, End);
 '$decode'(Bin, 'google.rpc.QuotaFailure.Violation', D, O, End) ->
-    d_6(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.PreconditionFailure', D, O, End) -> d_8(Bin, #{}, D, O, End);
+    d_6(Bin, i_6(), D, O, End);
+'$decode'(Bin, 'google.rpc.PreconditionFailure', D, O, End) -> d_8(Bin, i_8(), D, O, End);
 '$decode'(Bin, 'google.rpc.PreconditionFailure.Violation', D, O, End) ->
-    d_9(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.BadRequest', D, O, End) -> d_10(Bin, #{}, D, O, End);
+    d_9(Bin, i_9(), D, O, End);
+'$decode'(Bin, 'google.rpc.BadRequest', D, O, End) -> d_10(Bin, i_10(), D, O, End);
 '$decode'(Bin, 'google.rpc.BadRequest.FieldViolation', D, O, End) ->
-    d_11(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.RequestInfo', D, O, End) -> d_12(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.ResourceInfo', D, O, End) -> d_13(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.Help', D, O, End) -> d_14(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.Help.Link', D, O, End) -> d_15(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.rpc.LocalizedMessage', D, O, End) -> d_16(Bin, #{}, D, O, End);
+    d_11(Bin, i_11(), D, O, End);
+'$decode'(Bin, 'google.rpc.RequestInfo', D, O, End) -> d_12(Bin, i_12(), D, O, End);
+'$decode'(Bin, 'google.rpc.ResourceInfo', D, O, End) -> d_13(Bin, i_13(), D, O, End);
+'$decode'(Bin, 'google.rpc.Help', D, O, End) -> d_14(Bin, i_14(), D, O, End);
+'$decode'(Bin, 'google.rpc.Help.Link', D, O, End) -> d_15(Bin, i_15(), D, O, End);
+'$decode'(Bin, 'google.rpc.LocalizedMessage', D, O, End) -> d_16(Bin, i_16(), D, O, End);
 '$decode'(_Bin, Name, _D, _O, _End) ->
     erlang:error({protobuf_decode, unknown_message, #{message => Name}}).
 
+i_1() -> #{reason => <<>>, domain => <<>>, metadata => #{}}.
+
 d_1(<<>>, A, _D, O, none) -> {f_1(A, O), <<>>};
 d_1(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.ErrorInfo');
+d_1(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.ErrorInfo', reason),
+    d_1(R1, A#{reason := V}, D, O, End);
 d_1(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.ErrorInfo', reason),
-    d_1(R1, A#{reason => V}, D, O, End);
+    d_1(R1, A#{reason := V}, D, O, End);
+d_1(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.ErrorInfo', domain),
+    d_1(R1, A#{domain := V}, D, O, End);
 d_1(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.ErrorInfo', domain),
-    d_1(R1, A#{domain => V}, D, O, End);
+    d_1(R1, A#{domain := V}, D, O, End);
+d_1(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {MK, MV} = dm_1_3(B, D, O),
+    d_1(R1, A#{metadata := (map_get(metadata, A))#{MK => MV}}, D, O, End);
+d_1(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {MK, MV} = dm_1_3(B, D, O),
+    d_1(R1, A#{metadata := (map_get(metadata, A))#{MK => MV}}, D, O, End);
 d_1(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {MK, MV} = dm_1_3(B, D, O),
-    d_1(R1, A#{metadata => (maps:get(metadata, A, #{}))#{MK => MV}}, D, O, End);
+    d_1(R1, A#{metadata := (map_get(metadata, A))#{MK => MV}}, D, O, End);
 d_1(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
@@ -492,6 +532,20 @@ d_1(Bin, A, D, O, End) ->
 dm_1_3(B, D, O) -> dm_1_3(B, <<>>, <<>>, D, O).
 
 dm_1_3(<<>>, MK, MV, _D, _O) -> {MK, MV};
+dm_1_3(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, _MK, MV, D, O) ->
+    V = '$utf8'(V0, 'google.rpc.ErrorInfo', key),
+    dm_1_3(R1, V, MV, D, O);
+dm_1_3(<<10, R/binary>>, _MK, MV, D, O) ->
+    {V0, R1} = '$dlen'(R),
+    V = '$utf8'(V0, 'google.rpc.ErrorInfo', key),
+    dm_1_3(R1, V, MV, D, O);
+dm_1_3(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, MK, _MV, D, O) ->
+    V = '$utf8'(V0, 'google.rpc.ErrorInfo', value),
+    dm_1_3(R1, MK, V, D, O);
+dm_1_3(<<18, R/binary>>, MK, _MV, D, O) ->
+    {V0, R1} = '$dlen'(R),
+    V = '$utf8'(V0, 'google.rpc.ErrorInfo', value),
+    dm_1_3(R1, MK, V, D, O);
 dm_1_3(Bin, MK, MV, D, O) ->
     case '$dtag'(Bin) of
         {10, R} ->
@@ -507,12 +561,44 @@ dm_1_3(Bin, MK, MV, D, O) ->
             dm_1_3(R1, MK, MV, D, O)
     end.
 
-f_1(A0, _O) ->
-    A1 = maps:merge(#{metadata => #{}, reason => <<>>, domain => <<>>}, A0),
-    '$fin_unk'(A1).
+f_1(A0, _O) -> '$fin_unk'(A0).
+
+i_3() -> #{}.
 
 d_3(<<>>, A, _D, O, none) -> {f_3(A, O), <<>>};
 d_3(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.RetryInfo');
+d_3(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_duration_pb:'$decode'(B,
+                                                   'google.protobuf.Duration',
+                                                   '$depth'(D, 'google.rpc.RetryInfo'),
+                                                   O,
+                                                   none),
+    d_3(R1,
+        case A of
+            #{retry_delay := Old} ->
+                A#{retry_delay :=
+                       google_protobuf_duration_pb:'$merge'(Old, V, 'google.protobuf.Duration')};
+            #{} -> A#{retry_delay => V}
+        end,
+        D,
+        O,
+        End);
+d_3(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_duration_pb:'$decode'(B,
+                                                   'google.protobuf.Duration',
+                                                   '$depth'(D, 'google.rpc.RetryInfo'),
+                                                   O,
+                                                   none),
+    d_3(R1,
+        case A of
+            #{retry_delay := Old} ->
+                A#{retry_delay :=
+                       google_protobuf_duration_pb:'$merge'(Old, V, 'google.protobuf.Duration')};
+            #{} -> A#{retry_delay => V}
+        end,
+        D,
+        O,
+        End);
 d_3(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_duration_pb:'$decode'(B,
@@ -541,16 +627,24 @@ d_3(Bin, A, D, O, End) ->
 
 f_3(A0, _O) -> '$fin_unk'(A0).
 
+i_4() -> #{stack_entries => [], detail => <<>>}.
+
 d_4(<<>>, A, _D, O, none) -> {f_4(A, O), <<>>};
 d_4(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.DebugInfo');
+d_4(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.DebugInfo', stack_entries),
+    d_4(R1, A#{stack_entries := [V | map_get(stack_entries, A)]}, D, O, End);
 d_4(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.DebugInfo', stack_entries),
-    d_4(R1, A#{stack_entries => [V | maps:get(stack_entries, A, [])]}, D, O, End);
+    d_4(R1, A#{stack_entries := [V | map_get(stack_entries, A)]}, D, O, End);
+d_4(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.DebugInfo', detail),
+    d_4(R1, A#{detail := V}, D, O, End);
 d_4(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.DebugInfo', detail),
-    d_4(R1, A#{detail => V}, D, O, End);
+    d_4(R1, A#{detail := V}, D, O, End);
 d_4(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_4(A, O), R};
@@ -562,19 +656,23 @@ d_4(Bin, A, D, O, End) ->
     end.
 
 f_4(A0, _O) ->
-    A1 = case A0 of
-             #{stack_entries := L1} -> A0#{stack_entries := lists:reverse(L1)};
-             #{} -> A0#{stack_entries => []}
-         end,
-    A2 = maps:merge(#{detail => <<>>}, A1),
-    '$fin_unk'(A2).
+    A1 = A0#{stack_entries := '$rev'(map_get(stack_entries, A0))},
+    '$fin_unk'(A1).
+
+i_5() -> #{violations => []}.
 
 d_5(<<>>, A, _D, O, none) -> {f_5(A, O), <<>>};
 d_5(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.QuotaFailure');
+d_5(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_6(B, i_6(), '$depth'(D, 'google.rpc.QuotaFailure'), O, none),
+    d_5(R1, A#{violations := [V | map_get(violations, A)]}, D, O, End);
+d_5(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_6(B, i_6(), '$depth'(D, 'google.rpc.QuotaFailure'), O, none),
+    d_5(R1, A#{violations := [V | map_get(violations, A)]}, D, O, End);
 d_5(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_6(B, #{}, '$depth'(D, 'google.rpc.QuotaFailure'), O, none),
-    d_5(R1, A#{violations => [V | maps:get(violations, A, [])]}, D, O, End);
+    {V, _} = d_6(B, i_6(), '$depth'(D, 'google.rpc.QuotaFailure'), O, none),
+    d_5(R1, A#{violations := [V | map_get(violations, A)]}, D, O, End);
 d_5(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_5(A, O), R};
@@ -585,46 +683,68 @@ d_5(Bin, A, D, O, End) ->
     end.
 
 f_5(A0, _O) ->
-    A1 = case A0 of
-             #{violations := L1} -> A0#{violations := lists:reverse(L1)};
-             #{} -> A0#{violations => []}
-         end,
+    A1 = A0#{violations := '$rev'(map_get(violations, A0))},
     '$fin_unk'(A1).
+
+i_6() ->
+    #{subject => <<>>, description => <<>>, api_service => <<>>, quota_metric => <<>>,
+      quota_id => <<>>, quota_dimensions => #{}, quota_value => 0}.
 
 d_6(<<>>, A, _D, O, none) -> {f_6(A, O), <<>>};
 d_6(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.QuotaFailure.Violation');
+d_6(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', subject),
+    d_6(R1, A#{subject := V}, D, O, End);
 d_6(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', subject),
-    d_6(R1, A#{subject => V}, D, O, End);
+    d_6(R1, A#{subject := V}, D, O, End);
+d_6(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', description),
+    d_6(R1, A#{description := V}, D, O, End);
 d_6(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', description),
-    d_6(R1, A#{description => V}, D, O, End);
+    d_6(R1, A#{description := V}, D, O, End);
+d_6(<<26, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', api_service),
+    d_6(R1, A#{api_service := V}, D, O, End);
 d_6(<<26, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', api_service),
-    d_6(R1, A#{api_service => V}, D, O, End);
+    d_6(R1, A#{api_service := V}, D, O, End);
+d_6(<<34, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', quota_metric),
+    d_6(R1, A#{quota_metric := V}, D, O, End);
 d_6(<<34, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', quota_metric),
-    d_6(R1, A#{quota_metric => V}, D, O, End);
+    d_6(R1, A#{quota_metric := V}, D, O, End);
+d_6(<<42, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', quota_id),
+    d_6(R1, A#{quota_id := V}, D, O, End);
 d_6(<<42, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', quota_id),
-    d_6(R1, A#{quota_id => V}, D, O, End);
+    d_6(R1, A#{quota_id := V}, D, O, End);
+d_6(<<50, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {MK, MV} = dm_6_6(B, D, O),
+    d_6(R1, A#{quota_dimensions := (map_get(quota_dimensions, A))#{MK => MV}}, D, O, End);
+d_6(<<50, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {MK, MV} = dm_6_6(B, D, O),
+    d_6(R1, A#{quota_dimensions := (map_get(quota_dimensions, A))#{MK => MV}}, D, O, End);
 d_6(<<50, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {MK, MV} = dm_6_6(B, D, O),
-    d_6(R1,
-        A#{quota_dimensions => (maps:get(quota_dimensions, A, #{}))#{MK => MV}},
-        D,
-        O,
-        End);
+    d_6(R1, A#{quota_dimensions := (map_get(quota_dimensions, A))#{MK => MV}}, D, O, End);
+d_6(<<56, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_6(R1, A#{quota_value := V0}, D, O, End);
 d_6(<<56, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i64'(V0),
-    d_6(R1, A#{quota_value => V}, D, O, End);
+    d_6(R1, A#{quota_value := V}, D, O, End);
+d_6(<<64, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_6(R1, A#{future_quota_value => V0}, D, O, End);
 d_6(<<64, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i64'(V0),
@@ -650,6 +770,20 @@ d_6(Bin, A, D, O, End) ->
 dm_6_6(B, D, O) -> dm_6_6(B, <<>>, <<>>, D, O).
 
 dm_6_6(<<>>, MK, MV, _D, _O) -> {MK, MV};
+dm_6_6(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, _MK, MV, D, O) ->
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', key),
+    dm_6_6(R1, V, MV, D, O);
+dm_6_6(<<10, R/binary>>, _MK, MV, D, O) ->
+    {V0, R1} = '$dlen'(R),
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', key),
+    dm_6_6(R1, V, MV, D, O);
+dm_6_6(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, MK, _MV, D, O) ->
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', value),
+    dm_6_6(R1, MK, V, D, O);
+dm_6_6(<<18, R/binary>>, MK, _MV, D, O) ->
+    {V0, R1} = '$dlen'(R),
+    V = '$utf8'(V0, 'google.rpc.QuotaFailure.Violation', value),
+    dm_6_6(R1, MK, V, D, O);
 dm_6_6(Bin, MK, MV, D, O) ->
     case '$dtag'(Bin) of
         {10, R} ->
@@ -665,19 +799,22 @@ dm_6_6(Bin, MK, MV, D, O) ->
             dm_6_6(R1, MK, MV, D, O)
     end.
 
-f_6(A0, _O) ->
-    A1 = maps:merge(#{quota_dimensions => #{}, subject => <<>>, description => <<>>,
-                      api_service => <<>>, quota_metric => <<>>, quota_id => <<>>,
-                      quota_value => 0},
-                    A0),
-    '$fin_unk'(A1).
+f_6(A0, _O) -> '$fin_unk'(A0).
+
+i_8() -> #{violations => []}.
 
 d_8(<<>>, A, _D, O, none) -> {f_8(A, O), <<>>};
 d_8(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.PreconditionFailure');
+d_8(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_9(B, i_9(), '$depth'(D, 'google.rpc.PreconditionFailure'), O, none),
+    d_8(R1, A#{violations := [V | map_get(violations, A)]}, D, O, End);
+d_8(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_9(B, i_9(), '$depth'(D, 'google.rpc.PreconditionFailure'), O, none),
+    d_8(R1, A#{violations := [V | map_get(violations, A)]}, D, O, End);
 d_8(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_9(B, #{}, '$depth'(D, 'google.rpc.PreconditionFailure'), O, none),
-    d_8(R1, A#{violations => [V | maps:get(violations, A, [])]}, D, O, End);
+    {V, _} = d_9(B, i_9(), '$depth'(D, 'google.rpc.PreconditionFailure'), O, none),
+    d_8(R1, A#{violations := [V | map_get(violations, A)]}, D, O, End);
 d_8(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_8(A, O), R};
@@ -688,26 +825,34 @@ d_8(Bin, A, D, O, End) ->
     end.
 
 f_8(A0, _O) ->
-    A1 = case A0 of
-             #{violations := L1} -> A0#{violations := lists:reverse(L1)};
-             #{} -> A0#{violations => []}
-         end,
+    A1 = A0#{violations := '$rev'(map_get(violations, A0))},
     '$fin_unk'(A1).
+
+i_9() -> #{type => <<>>, subject => <<>>, description => <<>>}.
 
 d_9(<<>>, A, _D, O, none) -> {f_9(A, O), <<>>};
 d_9(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.PreconditionFailure.Violation');
+d_9(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.PreconditionFailure.Violation', type),
+    d_9(R1, A#{type := V}, D, O, End);
 d_9(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.PreconditionFailure.Violation', type),
-    d_9(R1, A#{type => V}, D, O, End);
+    d_9(R1, A#{type := V}, D, O, End);
+d_9(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.PreconditionFailure.Violation', subject),
+    d_9(R1, A#{subject := V}, D, O, End);
 d_9(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.PreconditionFailure.Violation', subject),
-    d_9(R1, A#{subject => V}, D, O, End);
+    d_9(R1, A#{subject := V}, D, O, End);
+d_9(<<26, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.PreconditionFailure.Violation', description),
+    d_9(R1, A#{description := V}, D, O, End);
 d_9(<<26, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.PreconditionFailure.Violation', description),
-    d_9(R1, A#{description => V}, D, O, End);
+    d_9(R1, A#{description := V}, D, O, End);
 d_9(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_9(A, O), R};
@@ -718,16 +863,22 @@ d_9(Bin, A, D, O, End) ->
             d_9(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_9(A0, _O) ->
-    A1 = maps:merge(#{type => <<>>, subject => <<>>, description => <<>>}, A0),
-    '$fin_unk'(A1).
+f_9(A0, _O) -> '$fin_unk'(A0).
+
+i_10() -> #{field_violations => []}.
 
 d_10(<<>>, A, _D, O, none) -> {f_10(A, O), <<>>};
 d_10(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.BadRequest');
+d_10(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_11(B, i_11(), '$depth'(D, 'google.rpc.BadRequest'), O, none),
+    d_10(R1, A#{field_violations := [V | map_get(field_violations, A)]}, D, O, End);
+d_10(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_11(B, i_11(), '$depth'(D, 'google.rpc.BadRequest'), O, none),
+    d_10(R1, A#{field_violations := [V | map_get(field_violations, A)]}, D, O, End);
 d_10(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_11(B, #{}, '$depth'(D, 'google.rpc.BadRequest'), O, none),
-    d_10(R1, A#{field_violations => [V | maps:get(field_violations, A, [])]}, D, O, End);
+    {V, _} = d_11(B, i_11(), '$depth'(D, 'google.rpc.BadRequest'), O, none),
+    d_10(R1, A#{field_violations := [V | map_get(field_violations, A)]}, D, O, End);
 d_10(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_10(A, O), R};
@@ -738,29 +889,57 @@ d_10(Bin, A, D, O, End) ->
     end.
 
 f_10(A0, _O) ->
-    A1 = case A0 of
-             #{field_violations := L1} -> A0#{field_violations := lists:reverse(L1)};
-             #{} -> A0#{field_violations => []}
-         end,
+    A1 = A0#{field_violations := '$rev'(map_get(field_violations, A0))},
     '$fin_unk'(A1).
+
+i_11() -> #{field => <<>>, description => <<>>, reason => <<>>}.
 
 d_11(<<>>, A, _D, O, none) -> {f_11(A, O), <<>>};
 d_11(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.BadRequest.FieldViolation');
+d_11(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.BadRequest.FieldViolation', field),
+    d_11(R1, A#{field := V}, D, O, End);
 d_11(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.BadRequest.FieldViolation', field),
-    d_11(R1, A#{field => V}, D, O, End);
+    d_11(R1, A#{field := V}, D, O, End);
+d_11(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.BadRequest.FieldViolation', description),
+    d_11(R1, A#{description := V}, D, O, End);
 d_11(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.BadRequest.FieldViolation', description),
-    d_11(R1, A#{description => V}, D, O, End);
+    d_11(R1, A#{description := V}, D, O, End);
+d_11(<<26, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.BadRequest.FieldViolation', reason),
+    d_11(R1, A#{reason := V}, D, O, End);
 d_11(<<26, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.BadRequest.FieldViolation', reason),
-    d_11(R1, A#{reason => V}, D, O, End);
+    d_11(R1, A#{reason := V}, D, O, End);
+d_11(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_16(B, i_16(), '$depth'(D, 'google.rpc.BadRequest.FieldViolation'), O, none),
+    d_11(R1,
+         case A of
+             #{localized_message := Old} -> A#{localized_message := m_16(Old, V)};
+             #{} -> A#{localized_message => V}
+         end,
+         D,
+         O,
+         End);
+d_11(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_16(B, i_16(), '$depth'(D, 'google.rpc.BadRequest.FieldViolation'), O, none),
+    d_11(R1,
+         case A of
+             #{localized_message := Old} -> A#{localized_message := m_16(Old, V)};
+             #{} -> A#{localized_message => V}
+         end,
+         D,
+         O,
+         End);
 d_11(<<34, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_16(B, #{}, '$depth'(D, 'google.rpc.BadRequest.FieldViolation'), O, none),
+    {V, _} = d_16(B, i_16(), '$depth'(D, 'google.rpc.BadRequest.FieldViolation'), O, none),
     d_11(R1,
          case A of
              #{localized_message := Old} -> A#{localized_message := m_16(Old, V)};
@@ -779,20 +958,26 @@ d_11(Bin, A, D, O, End) ->
             d_11(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_11(A0, _O) ->
-    A1 = maps:merge(#{field => <<>>, description => <<>>, reason => <<>>}, A0),
-    '$fin_unk'(A1).
+f_11(A0, _O) -> '$fin_unk'(A0).
+
+i_12() -> #{request_id => <<>>, serving_data => <<>>}.
 
 d_12(<<>>, A, _D, O, none) -> {f_12(A, O), <<>>};
 d_12(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.RequestInfo');
+d_12(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.RequestInfo', request_id),
+    d_12(R1, A#{request_id := V}, D, O, End);
 d_12(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.RequestInfo', request_id),
-    d_12(R1, A#{request_id => V}, D, O, End);
+    d_12(R1, A#{request_id := V}, D, O, End);
+d_12(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.RequestInfo', serving_data),
+    d_12(R1, A#{serving_data := V}, D, O, End);
 d_12(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.RequestInfo', serving_data),
-    d_12(R1, A#{serving_data => V}, D, O, End);
+    d_12(R1, A#{serving_data := V}, D, O, End);
 d_12(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_12(A, O), R};
@@ -803,28 +988,41 @@ d_12(Bin, A, D, O, End) ->
             d_12(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_12(A0, _O) ->
-    A1 = maps:merge(#{request_id => <<>>, serving_data => <<>>}, A0),
-    '$fin_unk'(A1).
+f_12(A0, _O) -> '$fin_unk'(A0).
+
+i_13() ->
+    #{resource_type => <<>>, resource_name => <<>>, owner => <<>>, description => <<>>}.
 
 d_13(<<>>, A, _D, O, none) -> {f_13(A, O), <<>>};
 d_13(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.ResourceInfo');
+d_13(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.ResourceInfo', resource_type),
+    d_13(R1, A#{resource_type := V}, D, O, End);
 d_13(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.ResourceInfo', resource_type),
-    d_13(R1, A#{resource_type => V}, D, O, End);
+    d_13(R1, A#{resource_type := V}, D, O, End);
+d_13(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.ResourceInfo', resource_name),
+    d_13(R1, A#{resource_name := V}, D, O, End);
 d_13(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.ResourceInfo', resource_name),
-    d_13(R1, A#{resource_name => V}, D, O, End);
+    d_13(R1, A#{resource_name := V}, D, O, End);
+d_13(<<26, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.ResourceInfo', owner),
+    d_13(R1, A#{owner := V}, D, O, End);
 d_13(<<26, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.ResourceInfo', owner),
-    d_13(R1, A#{owner => V}, D, O, End);
+    d_13(R1, A#{owner := V}, D, O, End);
+d_13(<<34, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.ResourceInfo', description),
+    d_13(R1, A#{description := V}, D, O, End);
 d_13(<<34, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.ResourceInfo', description),
-    d_13(R1, A#{description => V}, D, O, End);
+    d_13(R1, A#{description := V}, D, O, End);
 d_13(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_13(A, O), R};
@@ -835,18 +1033,22 @@ d_13(Bin, A, D, O, End) ->
             d_13(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_13(A0, _O) ->
-    A1 = maps:merge(#{resource_type => <<>>, resource_name => <<>>, owner => <<>>,
-                      description => <<>>},
-                    A0),
-    '$fin_unk'(A1).
+f_13(A0, _O) -> '$fin_unk'(A0).
+
+i_14() -> #{links => []}.
 
 d_14(<<>>, A, _D, O, none) -> {f_14(A, O), <<>>};
 d_14(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.Help');
+d_14(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_15(B, i_15(), '$depth'(D, 'google.rpc.Help'), O, none),
+    d_14(R1, A#{links := [V | map_get(links, A)]}, D, O, End);
+d_14(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_15(B, i_15(), '$depth'(D, 'google.rpc.Help'), O, none),
+    d_14(R1, A#{links := [V | map_get(links, A)]}, D, O, End);
 d_14(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_15(B, #{}, '$depth'(D, 'google.rpc.Help'), O, none),
-    d_14(R1, A#{links => [V | maps:get(links, A, [])]}, D, O, End);
+    {V, _} = d_15(B, i_15(), '$depth'(D, 'google.rpc.Help'), O, none),
+    d_14(R1, A#{links := [V | map_get(links, A)]}, D, O, End);
 d_14(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_14(A, O), R};
@@ -857,22 +1059,27 @@ d_14(Bin, A, D, O, End) ->
     end.
 
 f_14(A0, _O) ->
-    A1 = case A0 of
-             #{links := L1} -> A0#{links := lists:reverse(L1)};
-             #{} -> A0#{links => []}
-         end,
+    A1 = A0#{links := '$rev'(map_get(links, A0))},
     '$fin_unk'(A1).
+
+i_15() -> #{description => <<>>, url => <<>>}.
 
 d_15(<<>>, A, _D, O, none) -> {f_15(A, O), <<>>};
 d_15(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.Help.Link');
+d_15(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.Help.Link', description),
+    d_15(R1, A#{description := V}, D, O, End);
 d_15(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.Help.Link', description),
-    d_15(R1, A#{description => V}, D, O, End);
+    d_15(R1, A#{description := V}, D, O, End);
+d_15(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.Help.Link', url),
+    d_15(R1, A#{url := V}, D, O, End);
 d_15(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.Help.Link', url),
-    d_15(R1, A#{url => V}, D, O, End);
+    d_15(R1, A#{url := V}, D, O, End);
 d_15(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_15(A, O), R};
@@ -883,20 +1090,26 @@ d_15(Bin, A, D, O, End) ->
             d_15(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_15(A0, _O) ->
-    A1 = maps:merge(#{description => <<>>, url => <<>>}, A0),
-    '$fin_unk'(A1).
+f_15(A0, _O) -> '$fin_unk'(A0).
+
+i_16() -> #{locale => <<>>, message => <<>>}.
 
 d_16(<<>>, A, _D, O, none) -> {f_16(A, O), <<>>};
 d_16(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.LocalizedMessage');
+d_16(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.LocalizedMessage', locale),
+    d_16(R1, A#{locale := V}, D, O, End);
 d_16(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.LocalizedMessage', locale),
-    d_16(R1, A#{locale => V}, D, O, End);
+    d_16(R1, A#{locale := V}, D, O, End);
+d_16(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.LocalizedMessage', message),
+    d_16(R1, A#{message := V}, D, O, End);
 d_16(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.LocalizedMessage', message),
-    d_16(R1, A#{message => V}, D, O, End);
+    d_16(R1, A#{message := V}, D, O, End);
 d_16(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_16(A, O), R};
@@ -907,9 +1120,7 @@ d_16(Bin, A, D, O, End) ->
             d_16(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_16(A0, _O) ->
-    A1 = maps:merge(#{locale => <<>>, message => <<>>}, A0),
-    '$fin_unk'(A1).
+f_16(A0, _O) -> '$fin_unk'(A0).
 
 -spec merge_msgs(map(), map(), atom()) -> map().
 
@@ -1718,9 +1929,42 @@ from_json(Term, Name, Opts) ->
     #{deterministic => proplists:get_bool(deterministic, Opts)}.
 
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X1 bsl 7 bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
-    {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7,
+        R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1,
+        X7:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 0:1, X8:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49)
+         bor (X8 bsl 56),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) ->
+    {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+          (X6 bsl 42)
+          bor (X7 bsl 49)
+          bor (X8 bsl 56)
+          bor (X9 bsl 63))
+         band 18446744073709551615,
+     R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 
 '$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
@@ -1779,6 +2023,10 @@ from_json(Term, Name, Opts) ->
 '$fin_unk'(#{'$unknown' := U} = A) ->
     A#{'$unknown' := iolist_to_binary(lists:reverse(U))};
 '$fin_unk'(A) -> A.
+
+'$rev'([]) -> [];
+'$rev'([_] = L) -> L;
+'$rev'(L) -> lists:reverse(L).
 
 '$depth'(0, Msg) -> erlang:error({protobuf_decode, max_depth, #{message => Msg}});
 '$depth'(D, _Msg) -> D - 1.

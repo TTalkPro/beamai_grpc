@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 生成代码解码提速：由 gpb 的 0.5～0.7 倍提到 0.8～0.9 倍（Tree 超过 gpb）（累加器预置零值、短值在函数头匹配、varint 展开、
+  小函数内联）。生成模块需要重新生成（解码结果不变）。
 - 客户端：DNS TXT 里的 service config（gRFC A2），channel 选项 `dns_service_config`（缺省关）；dns target 支持
   authority（`dns://10.0.0.53/host:port`，直接问指定的 DNS 服务器）；解析器 behaviour 可返回 service config。
 - 修复（审查）：grpc-web text 模式丢尾 / 消息延后一帧、拒绝响应缺 CORS 头、不合法 base64 崩溃；

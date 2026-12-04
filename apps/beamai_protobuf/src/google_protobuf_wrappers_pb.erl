@@ -38,6 +38,18 @@
               'google.protobuf.StringValue'/0,
               'google.protobuf.BytesValue'/0]).
 
+-compile({inline,
+          [{i_1, 0},
+           {i_2, 0},
+           {i_3, 0},
+           {i_4, 0},
+           {i_5, 0},
+           {i_6, 0},
+           {i_7, 0},
+           {i_8, 0},
+           {i_9, 0},
+           {'$fin_unk', 1}]}).
+
 -type 'google.protobuf.DoubleValue'() :: #{value =>
                                                float() | infinity | '-infinity' | nan,
                                            '$unknown' => binary()}.
@@ -216,6 +228,13 @@ e_9(Msg, _O) ->
 
 -spec decode_msg(binary(), atom(), list() | map()) -> map().
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
@@ -228,23 +247,27 @@ decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
 -spec '$decode'(binary(), atom(), non_neg_integer(), map(),
                 none | pos_integer()) -> {map(), binary()}.
 
-'$decode'(Bin, 'google.protobuf.DoubleValue', D, O, End) -> d_1(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.FloatValue', D, O, End) -> d_2(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.Int64Value', D, O, End) -> d_3(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.UInt64Value', D, O, End) -> d_4(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.Int32Value', D, O, End) -> d_5(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.UInt32Value', D, O, End) -> d_6(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.BoolValue', D, O, End) -> d_7(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.StringValue', D, O, End) -> d_8(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.BytesValue', D, O, End) -> d_9(Bin, #{}, D, O, End);
+'$decode'(Bin, 'google.protobuf.DoubleValue', D, O, End) -> d_1(Bin, i_1(), D, O, End);
+'$decode'(Bin, 'google.protobuf.FloatValue', D, O, End) -> d_2(Bin, i_2(), D, O, End);
+'$decode'(Bin, 'google.protobuf.Int64Value', D, O, End) -> d_3(Bin, i_3(), D, O, End);
+'$decode'(Bin, 'google.protobuf.UInt64Value', D, O, End) -> d_4(Bin, i_4(), D, O, End);
+'$decode'(Bin, 'google.protobuf.Int32Value', D, O, End) -> d_5(Bin, i_5(), D, O, End);
+'$decode'(Bin, 'google.protobuf.UInt32Value', D, O, End) -> d_6(Bin, i_6(), D, O, End);
+'$decode'(Bin, 'google.protobuf.BoolValue', D, O, End) -> d_7(Bin, i_7(), D, O, End);
+'$decode'(Bin, 'google.protobuf.StringValue', D, O, End) -> d_8(Bin, i_8(), D, O, End);
+'$decode'(Bin, 'google.protobuf.BytesValue', D, O, End) -> d_9(Bin, i_9(), D, O, End);
 '$decode'(_Bin, Name, _D, _O, _End) ->
     erlang:error({protobuf_decode, unknown_message, #{message => Name}}).
 
+i_1() -> #{value => +0.0}.
+
 d_1(<<>>, A, _D, O, none) -> {f_1(A, O), <<>>};
 d_1(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.DoubleValue');
+d_1(<<9, V:64/float-little, R1/binary>>, A, D, O, End) ->
+    d_1(R1, A#{value := V}, D, O, End);
 d_1(<<9, R/binary>>, A, D, O, End) ->
     {V, R1} = '$df64'(R),
-    d_1(R1, A#{value => V}, D, O, End);
+    d_1(R1, A#{value := V}, D, O, End);
 d_1(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
@@ -254,15 +277,17 @@ d_1(Bin, A, D, O, End) ->
             d_1(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_1(A0, _O) ->
-    A1 = maps:merge(#{value => +0.0}, A0),
-    '$fin_unk'(A1).
+f_1(A0, _O) -> '$fin_unk'(A0).
+
+i_2() -> #{value => +0.0}.
 
 d_2(<<>>, A, _D, O, none) -> {f_2(A, O), <<>>};
 d_2(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.FloatValue');
+d_2(<<13, V:32/float-little, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{value := V}, D, O, End);
 d_2(<<13, R/binary>>, A, D, O, End) ->
     {V, R1} = '$df32'(R),
-    d_2(R1, A#{value => V}, D, O, End);
+    d_2(R1, A#{value := V}, D, O, End);
 d_2(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_2(A, O), R};
@@ -272,16 +297,17 @@ d_2(Bin, A, D, O, End) ->
             d_2(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_2(A0, _O) ->
-    A1 = maps:merge(#{value => +0.0}, A0),
-    '$fin_unk'(A1).
+f_2(A0, _O) -> '$fin_unk'(A0).
+
+i_3() -> #{value => 0}.
 
 d_3(<<>>, A, _D, O, none) -> {f_3(A, O), <<>>};
 d_3(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.Int64Value');
+d_3(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_3(R1, A#{value := V0}, D, O, End);
 d_3(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i64'(V0),
-    d_3(R1, A#{value => V}, D, O, End);
+    d_3(R1, A#{value := V}, D, O, End);
 d_3(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_3(A, O), R};
@@ -291,16 +317,17 @@ d_3(Bin, A, D, O, End) ->
             d_3(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_3(A0, _O) ->
-    A1 = maps:merge(#{value => 0}, A0),
-    '$fin_unk'(A1).
+f_3(A0, _O) -> '$fin_unk'(A0).
+
+i_4() -> #{value => 0}.
 
 d_4(<<>>, A, _D, O, none) -> {f_4(A, O), <<>>};
 d_4(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.UInt64Value');
+d_4(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_4(R1, A#{value := V0}, D, O, End);
 d_4(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0,
-    d_4(R1, A#{value => V}, D, O, End);
+    d_4(R1, A#{value := V}, D, O, End);
 d_4(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_4(A, O), R};
@@ -310,16 +337,17 @@ d_4(Bin, A, D, O, End) ->
             d_4(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_4(A0, _O) ->
-    A1 = maps:merge(#{value => 0}, A0),
-    '$fin_unk'(A1).
+f_4(A0, _O) -> '$fin_unk'(A0).
+
+i_5() -> #{value => 0}.
 
 d_5(<<>>, A, _D, O, none) -> {f_5(A, O), <<>>};
 d_5(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.Int32Value');
+d_5(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_5(R1, A#{value := V0}, D, O, End);
 d_5(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_5(R1, A#{value => V}, D, O, End);
+    d_5(R1, A#{value := V}, D, O, End);
 d_5(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_5(A, O), R};
@@ -329,16 +357,17 @@ d_5(Bin, A, D, O, End) ->
             d_5(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_5(A0, _O) ->
-    A1 = maps:merge(#{value => 0}, A0),
-    '$fin_unk'(A1).
+f_5(A0, _O) -> '$fin_unk'(A0).
+
+i_6() -> #{value => 0}.
 
 d_6(<<>>, A, _D, O, none) -> {f_6(A, O), <<>>};
 d_6(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.UInt32Value');
+d_6(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_6(R1, A#{value := V0}, D, O, End);
 d_6(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$u32'(V0),
-    d_6(R1, A#{value => V}, D, O, End);
+    d_6(R1, A#{value := V}, D, O, End);
 d_6(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_6(A, O), R};
@@ -348,16 +377,18 @@ d_6(Bin, A, D, O, End) ->
             d_6(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_6(A0, _O) ->
-    A1 = maps:merge(#{value => 0}, A0),
-    '$fin_unk'(A1).
+f_6(A0, _O) -> '$fin_unk'(A0).
+
+i_7() -> #{value => false}.
 
 d_7(<<>>, A, _D, O, none) -> {f_7(A, O), <<>>};
 d_7(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.BoolValue');
+d_7(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_7(R1, A#{value := V0 =/= 0}, D, O, End);
 d_7(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
-    d_7(R1, A#{value => V}, D, O, End);
+    d_7(R1, A#{value := V}, D, O, End);
 d_7(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_7(A, O), R};
@@ -367,16 +398,19 @@ d_7(Bin, A, D, O, End) ->
             d_7(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_7(A0, _O) ->
-    A1 = maps:merge(#{value => false}, A0),
-    '$fin_unk'(A1).
+f_7(A0, _O) -> '$fin_unk'(A0).
+
+i_8() -> #{value => <<>>}.
 
 d_8(<<>>, A, _D, O, none) -> {f_8(A, O), <<>>};
 d_8(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.StringValue');
+d_8(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.StringValue', value),
+    d_8(R1, A#{value := V}, D, O, End);
 d_8(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.StringValue', value),
-    d_8(R1, A#{value => V}, D, O, End);
+    d_8(R1, A#{value := V}, D, O, End);
 d_8(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_8(A, O), R};
@@ -386,15 +420,17 @@ d_8(Bin, A, D, O, End) ->
             d_8(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_8(A0, _O) ->
-    A1 = maps:merge(#{value => <<>>}, A0),
-    '$fin_unk'(A1).
+f_8(A0, _O) -> '$fin_unk'(A0).
+
+i_9() -> #{value => <<>>}.
 
 d_9(<<>>, A, _D, O, none) -> {f_9(A, O), <<>>};
 d_9(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.BytesValue');
+d_9(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_9(R1, A#{value := V}, D, O, End);
 d_9(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
-    d_9(R1, A#{value => V}, D, O, End);
+    d_9(R1, A#{value := V}, D, O, End);
 d_9(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_9(A, O), R};
@@ -404,9 +440,7 @@ d_9(Bin, A, D, O, End) ->
             d_9(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_9(A0, _O) ->
-    A1 = maps:merge(#{value => <<>>}, A0),
-    '$fin_unk'(A1).
+f_9(A0, _O) -> '$fin_unk'(A0).
 
 -spec merge_msgs(map(), map(), atom()) -> map().
 
@@ -823,9 +857,42 @@ from_json(Term, Name, Opts) ->
     #{deterministic => proplists:get_bool(deterministic, Opts)}.
 
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X1 bsl 7 bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
-    {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7,
+        R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1,
+        X7:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 0:1, X8:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49)
+         bor (X8 bsl 56),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) ->
+    {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+          (X6 bsl 42)
+          bor (X7 bsl 49)
+          bor (X8 bsl 56)
+          bor (X9 bsl 63))
+         band 18446744073709551615,
+     R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 
 '$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};

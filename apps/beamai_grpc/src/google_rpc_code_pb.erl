@@ -95,6 +95,13 @@ ee_1('DATA_LOSS') -> 15;
 ee_1(V) when is_integer(V), V >= -2147483648, V =< 2147483647 -> V;
 ee_1(V) -> erlang:error({protobuf_encode, {bad_enum, 'google.rpc.Code', V}, #{}}).
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->

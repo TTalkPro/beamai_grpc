@@ -30,6 +30,8 @@
 
 -export_type(['google.rpc.Status'/0]).
 
+-compile({inline, [{i_1, 0}, {'$depth', 2}, {'$fin_unk', 1}, {'$rev', 1}]}).
+
 -type 'google.rpc.Status'() :: #{code => integer(), message => unicode:unicode_binary(),
                                  details => [google_protobuf_any_pb:'google.protobuf.Any'()],
                                  '$unknown' => binary()}.
@@ -78,6 +80,13 @@ e_1(Msg, _O) ->
 
 -spec decode_msg(binary(), atom(), list() | map()) -> map().
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
@@ -90,20 +99,40 @@ decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
 -spec '$decode'(binary(), atom(), non_neg_integer(), map(),
                 none | pos_integer()) -> {map(), binary()}.
 
-'$decode'(Bin, 'google.rpc.Status', D, O, End) -> d_1(Bin, #{}, D, O, End);
+'$decode'(Bin, 'google.rpc.Status', D, O, End) -> d_1(Bin, i_1(), D, O, End);
 '$decode'(_Bin, Name, _D, _O, _End) ->
     erlang:error({protobuf_decode, unknown_message, #{message => Name}}).
 
+i_1() -> #{code => 0, message => <<>>, details => []}.
+
 d_1(<<>>, A, _D, O, none) -> {f_1(A, O), <<>>};
 d_1(<<>>, _A, _D, _O, _End) -> '$egroup'('google.rpc.Status');
+d_1(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_1(R1, A#{code := V0}, D, O, End);
 d_1(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_1(R1, A#{code => V}, D, O, End);
+    d_1(R1, A#{code := V}, D, O, End);
+d_1(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.rpc.Status', message),
+    d_1(R1, A#{message := V}, D, O, End);
 d_1(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.rpc.Status', message),
-    d_1(R1, A#{message => V}, D, O, End);
+    d_1(R1, A#{message := V}, D, O, End);
+d_1(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_any_pb:'$decode'(B,
+                                              'google.protobuf.Any',
+                                              '$depth'(D, 'google.rpc.Status'),
+                                              O,
+                                              none),
+    d_1(R1, A#{details := [V | map_get(details, A)]}, D, O, End);
+d_1(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_any_pb:'$decode'(B,
+                                              'google.protobuf.Any',
+                                              '$depth'(D, 'google.rpc.Status'),
+                                              O,
+                                              none),
+    d_1(R1, A#{details := [V | map_get(details, A)]}, D, O, End);
 d_1(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_any_pb:'$decode'(B,
@@ -111,7 +140,7 @@ d_1(<<26, R/binary>>, A, D, O, End) ->
                                               '$depth'(D, 'google.rpc.Status'),
                                               O,
                                               none),
-    d_1(R1, A#{details => [V | maps:get(details, A, [])]}, D, O, End);
+    d_1(R1, A#{details := [V | map_get(details, A)]}, D, O, End);
 d_1(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
@@ -123,12 +152,8 @@ d_1(Bin, A, D, O, End) ->
     end.
 
 f_1(A0, _O) ->
-    A1 = case A0 of
-             #{details := L1} -> A0#{details := lists:reverse(L1)};
-             #{} -> A0#{details => []}
-         end,
-    A2 = maps:merge(#{code => 0, message => <<>>}, A1),
-    '$fin_unk'(A2).
+    A1 = A0#{details := '$rev'(map_get(details, A0))},
+    '$fin_unk'(A1).
 
 -spec merge_msgs(map(), map(), atom()) -> map().
 
@@ -305,9 +330,42 @@ from_json(Term, Name, Opts) -> bpb_json:from_json(google_rpc_status_pb, Term, Na
     #{deterministic => proplists:get_bool(deterministic, Opts)}.
 
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X1 bsl 7 bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
-    {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7,
+        R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1,
+        X7:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 0:1, X8:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49)
+         bor (X8 bsl 56),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) ->
+    {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+          (X6 bsl 42)
+          bor (X7 bsl 49)
+          bor (X8 bsl 56)
+          bor (X9 bsl 63))
+         band 18446744073709551615,
+     R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 
 '$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
@@ -370,6 +428,10 @@ from_json(Term, Name, Opts) -> bpb_json:from_json(google_rpc_status_pb, Term, Na
 '$fin_unk'(#{'$unknown' := U} = A) ->
     A#{'$unknown' := iolist_to_binary(lists:reverse(U))};
 '$fin_unk'(A) -> A.
+
+'$rev'([]) -> [];
+'$rev'([_] = L) -> L;
+'$rev'(L) -> lists:reverse(L).
 
 '$depth'(0, Msg) -> erlang:error({protobuf_decode, max_depth, #{message => Msg}});
 '$depth'(D, _Msg) -> D - 1.

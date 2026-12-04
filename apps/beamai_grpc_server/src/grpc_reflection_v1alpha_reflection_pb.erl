@@ -37,6 +37,19 @@
               'grpc.reflection.v1alpha.ServiceResponse'/0,
               'grpc.reflection.v1alpha.ErrorResponse'/0]).
 
+-compile({inline,
+          [{i_1, 0},
+           {i_2, 0},
+           {i_3, 0},
+           {i_4, 0},
+           {i_5, 0},
+           {i_6, 0},
+           {i_7, 0},
+           {i_8, 0},
+           {'$depth', 2},
+           {'$fin_unk', 1},
+           {'$rev', 1}]}).
+
 -type 'grpc.reflection.v1alpha.ServerReflectionRequest'() :: #{host =>
                                                                    unicode:unicode_binary(),
                                                                message_request =>
@@ -284,6 +297,13 @@ e_8(Msg, _O) ->
 
 -spec decode_msg(binary(), atom(), list() | map()) -> map().
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
@@ -297,45 +317,57 @@ decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
                 none | pos_integer()) -> {map(), binary()}.
 
 '$decode'(Bin, 'grpc.reflection.v1alpha.ServerReflectionRequest', D, O, End) ->
-    d_1(Bin, #{}, D, O, End);
+    d_1(Bin, i_1(), D, O, End);
 '$decode'(Bin, 'grpc.reflection.v1alpha.ExtensionRequest', D, O, End) ->
-    d_2(Bin, #{}, D, O, End);
+    d_2(Bin, i_2(), D, O, End);
 '$decode'(Bin, 'grpc.reflection.v1alpha.ServerReflectionResponse', D, O, End) ->
-    d_3(Bin, #{}, D, O, End);
+    d_3(Bin, i_3(), D, O, End);
 '$decode'(Bin, 'grpc.reflection.v1alpha.FileDescriptorResponse', D, O, End) ->
-    d_4(Bin, #{}, D, O, End);
+    d_4(Bin, i_4(), D, O, End);
 '$decode'(Bin, 'grpc.reflection.v1alpha.ExtensionNumberResponse', D, O, End) ->
-    d_5(Bin, #{}, D, O, End);
+    d_5(Bin, i_5(), D, O, End);
 '$decode'(Bin, 'grpc.reflection.v1alpha.ListServiceResponse', D, O, End) ->
-    d_6(Bin, #{}, D, O, End);
+    d_6(Bin, i_6(), D, O, End);
 '$decode'(Bin, 'grpc.reflection.v1alpha.ServiceResponse', D, O, End) ->
-    d_7(Bin, #{}, D, O, End);
+    d_7(Bin, i_7(), D, O, End);
 '$decode'(Bin, 'grpc.reflection.v1alpha.ErrorResponse', D, O, End) ->
-    d_8(Bin, #{}, D, O, End);
+    d_8(Bin, i_8(), D, O, End);
 '$decode'(_Bin, Name, _D, _O, _End) ->
     erlang:error({protobuf_decode, unknown_message, #{message => Name}}).
+
+i_1() -> #{host => <<>>}.
 
 d_1(<<>>, A, _D, O, none) -> {f_1(A, O), <<>>};
 d_1(<<>>, _A, _D, _O, _End) ->
     '$egroup'('grpc.reflection.v1alpha.ServerReflectionRequest');
+d_1(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionRequest', host),
+    d_1(R1, A#{host := V}, D, O, End);
 d_1(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionRequest', host),
-    d_1(R1, A#{host => V}, D, O, End);
+    d_1(R1, A#{host := V}, D, O, End);
+d_1(<<26, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionRequest', file_by_filename),
+    d_1(R1, A#{message_request => {file_by_filename, V}}, D, O, End);
 d_1(<<26, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionRequest', file_by_filename),
     d_1(R1, A#{message_request => {file_by_filename, V}}, D, O, End);
+d_1(<<34, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0,
+                'grpc.reflection.v1alpha.ServerReflectionRequest',
+                file_containing_symbol),
+    d_1(R1, A#{message_request => {file_containing_symbol, V}}, D, O, End);
 d_1(<<34, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0,
                 'grpc.reflection.v1alpha.ServerReflectionRequest',
                 file_containing_symbol),
     d_1(R1, A#{message_request => {file_containing_symbol, V}}, D, O, End);
-d_1(<<42, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
+d_1(<<42, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_2(B,
-                 #{},
+                 i_2(),
                  '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionRequest'),
                  O,
                  none),
@@ -348,12 +380,51 @@ d_1(<<42, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_1(<<42, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_2(B,
+                 i_2(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionRequest'),
+                 O,
+                 none),
+    d_1(R1,
+        case A of
+            #{message_request := {file_containing_extension, Old}} ->
+                A#{message_request := {file_containing_extension, m_2(Old, V)}};
+            #{} -> A#{message_request => {file_containing_extension, V}}
+        end,
+        D,
+        O,
+        End);
+d_1(<<42, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_2(B,
+                 i_2(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionRequest'),
+                 O,
+                 none),
+    d_1(R1,
+        case A of
+            #{message_request := {file_containing_extension, Old}} ->
+                A#{message_request := {file_containing_extension, m_2(Old, V)}};
+            #{} -> A#{message_request => {file_containing_extension, V}}
+        end,
+        D,
+        O,
+        End);
+d_1(<<50, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0,
+                'grpc.reflection.v1alpha.ServerReflectionRequest',
+                all_extension_numbers_of_type),
+    d_1(R1, A#{message_request => {all_extension_numbers_of_type, V}}, D, O, End);
 d_1(<<50, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0,
                 'grpc.reflection.v1alpha.ServerReflectionRequest',
                 all_extension_numbers_of_type),
     d_1(R1, A#{message_request => {all_extension_numbers_of_type, V}}, D, O, End);
+d_1(<<58, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionRequest', list_services),
+    d_1(R1, A#{message_request => {list_services, V}}, D, O, End);
 d_1(<<58, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionRequest', list_services),
@@ -368,20 +439,25 @@ d_1(Bin, A, D, O, End) ->
             d_1(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_1(A0, _O) ->
-    A1 = maps:merge(#{host => <<>>}, A0),
-    '$fin_unk'(A1).
+f_1(A0, _O) -> '$fin_unk'(A0).
+
+i_2() -> #{containing_type => <<>>, extension_number => 0}.
 
 d_2(<<>>, A, _D, O, none) -> {f_2(A, O), <<>>};
 d_2(<<>>, _A, _D, _O, _End) -> '$egroup'('grpc.reflection.v1alpha.ExtensionRequest');
+d_2(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ExtensionRequest', containing_type),
+    d_2(R1, A#{containing_type := V}, D, O, End);
 d_2(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ExtensionRequest', containing_type),
-    d_2(R1, A#{containing_type => V}, D, O, End);
+    d_2(R1, A#{containing_type := V}, D, O, End);
+d_2(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{extension_number := V0}, D, O, End);
 d_2(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_2(R1, A#{extension_number => V}, D, O, End);
+    d_2(R1, A#{extension_number := V}, D, O, End);
 d_2(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_2(A, O), R};
@@ -392,21 +468,23 @@ d_2(Bin, A, D, O, End) ->
             d_2(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_2(A0, _O) ->
-    A1 = maps:merge(#{containing_type => <<>>, extension_number => 0}, A0),
-    '$fin_unk'(A1).
+f_2(A0, _O) -> '$fin_unk'(A0).
+
+i_3() -> #{valid_host => <<>>}.
 
 d_3(<<>>, A, _D, O, none) -> {f_3(A, O), <<>>};
 d_3(<<>>, _A, _D, _O, _End) ->
     '$egroup'('grpc.reflection.v1alpha.ServerReflectionResponse');
+d_3(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionResponse', valid_host),
+    d_3(R1, A#{valid_host := V}, D, O, End);
 d_3(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServerReflectionResponse', valid_host),
-    d_3(R1, A#{valid_host => V}, D, O, End);
-d_3(<<18, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
+    d_3(R1, A#{valid_host := V}, D, O, End);
+d_3(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_1(B,
-                 #{},
+                 i_1(),
                  '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
                  O,
                  none),
@@ -418,10 +496,38 @@ d_3(<<18, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
-d_3(<<34, R/binary>>, A, D, O, End) ->
+d_3(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_1(B,
+                 i_1(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{original_request := Old} -> A#{original_request := m_1(Old, V)};
+            #{} -> A#{original_request => V}
+        end,
+        D,
+        O,
+        End);
+d_3(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
+    {V, _} = d_1(B,
+                 i_1(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{original_request := Old} -> A#{original_request := m_1(Old, V)};
+            #{} -> A#{original_request => V}
+        end,
+        D,
+        O,
+        End);
+d_3(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_4(B,
-                 #{},
+                 i_4(),
                  '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
                  O,
                  none),
@@ -434,10 +540,40 @@ d_3(<<34, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
-d_3(<<42, R/binary>>, A, D, O, End) ->
+d_3(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_4(B,
+                 i_4(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {file_descriptor_response, Old}} ->
+                A#{message_response := {file_descriptor_response, m_4(Old, V)}};
+            #{} -> A#{message_response => {file_descriptor_response, V}}
+        end,
+        D,
+        O,
+        End);
+d_3(<<34, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
+    {V, _} = d_4(B,
+                 i_4(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {file_descriptor_response, Old}} ->
+                A#{message_response := {file_descriptor_response, m_4(Old, V)}};
+            #{} -> A#{message_response => {file_descriptor_response, V}}
+        end,
+        D,
+        O,
+        End);
+d_3(<<42, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_5(B,
-                 #{},
+                 i_5(),
                  '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
                  O,
                  none),
@@ -450,10 +586,40 @@ d_3(<<42, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
-d_3(<<50, R/binary>>, A, D, O, End) ->
+d_3(<<42, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B,
+                 i_5(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {all_extension_numbers_response, Old}} ->
+                A#{message_response := {all_extension_numbers_response, m_5(Old, V)}};
+            #{} -> A#{message_response => {all_extension_numbers_response, V}}
+        end,
+        D,
+        O,
+        End);
+d_3(<<42, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
+    {V, _} = d_5(B,
+                 i_5(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {all_extension_numbers_response, Old}} ->
+                A#{message_response := {all_extension_numbers_response, m_5(Old, V)}};
+            #{} -> A#{message_response => {all_extension_numbers_response, V}}
+        end,
+        D,
+        O,
+        End);
+d_3(<<50, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_6(B,
-                 #{},
+                 i_6(),
                  '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
                  O,
                  none),
@@ -466,10 +632,71 @@ d_3(<<50, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_3(<<50, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_6(B,
+                 i_6(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {list_services_response, Old}} ->
+                A#{message_response := {list_services_response, m_6(Old, V)}};
+            #{} -> A#{message_response => {list_services_response, V}}
+        end,
+        D,
+        O,
+        End);
+d_3(<<50, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_6(B,
+                 i_6(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {list_services_response, Old}} ->
+                A#{message_response := {list_services_response, m_6(Old, V)}};
+            #{} -> A#{message_response => {list_services_response, V}}
+        end,
+        D,
+        O,
+        End);
+d_3(<<58, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B,
+                 i_8(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {error_response, Old}} ->
+                A#{message_response := {error_response, m_8(Old, V)}};
+            #{} -> A#{message_response => {error_response, V}}
+        end,
+        D,
+        O,
+        End);
+d_3(<<58, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_8(B,
+                 i_8(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
+                 O,
+                 none),
+    d_3(R1,
+        case A of
+            #{message_response := {error_response, Old}} ->
+                A#{message_response := {error_response, m_8(Old, V)}};
+            #{} -> A#{message_response => {error_response, V}}
+        end,
+        D,
+        O,
+        End);
 d_3(<<58, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = d_8(B,
-                 #{},
+                 i_8(),
                  '$depth'(D, 'grpc.reflection.v1alpha.ServerReflectionResponse'),
                  O,
                  none),
@@ -492,20 +719,18 @@ d_3(Bin, A, D, O, End) ->
             d_3(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_3(A0, _O) ->
-    A1 = maps:merge(#{valid_host => <<>>}, A0),
-    '$fin_unk'(A1).
+f_3(A0, _O) -> '$fin_unk'(A0).
+
+i_4() -> #{file_descriptor_proto => []}.
 
 d_4(<<>>, A, _D, O, none) -> {f_4(A, O), <<>>};
 d_4(<<>>, _A, _D, _O, _End) ->
     '$egroup'('grpc.reflection.v1alpha.FileDescriptorResponse');
+d_4(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_4(R1, A#{file_descriptor_proto := [V | map_get(file_descriptor_proto, A)]}, D, O, End);
 d_4(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
-    d_4(R1,
-        A#{file_descriptor_proto => [V | maps:get(file_descriptor_proto, A, [])]},
-        D,
-        O,
-        End);
+    d_4(R1, A#{file_descriptor_proto := [V | map_get(file_descriptor_proto, A)]}, D, O, End);
 d_4(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_4(A, O), R};
@@ -516,30 +741,30 @@ d_4(Bin, A, D, O, End) ->
     end.
 
 f_4(A0, _O) ->
-    A1 = case A0 of
-             #{file_descriptor_proto := L1} -> A0#{file_descriptor_proto := lists:reverse(L1)};
-             #{} -> A0#{file_descriptor_proto => []}
-         end,
+    A1 = A0#{file_descriptor_proto := '$rev'(map_get(file_descriptor_proto, A0))},
     '$fin_unk'(A1).
+
+i_5() -> #{base_type_name => <<>>, extension_number => []}.
 
 d_5(<<>>, A, _D, O, none) -> {f_5(A, O), <<>>};
 d_5(<<>>, _A, _D, _O, _End) ->
     '$egroup'('grpc.reflection.v1alpha.ExtensionNumberResponse');
+d_5(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ExtensionNumberResponse', base_type_name),
+    d_5(R1, A#{base_type_name := V}, D, O, End);
 d_5(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ExtensionNumberResponse', base_type_name),
-    d_5(R1, A#{base_type_name => V}, D, O, End);
+    d_5(R1, A#{base_type_name := V}, D, O, End);
+d_5(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_5(R1, A#{extension_number := [V0 | map_get(extension_number, A)]}, D, O, End);
 d_5(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_5(R1, A#{extension_number => [V | maps:get(extension_number, A, [])]}, D, O, End);
+    d_5(R1, A#{extension_number := [V | map_get(extension_number, A)]}, D, O, End);
 d_5(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    d_5(R1,
-        A#{extension_number => '$dp_int32'(B, maps:get(extension_number, A, []))},
-        D,
-        O,
-        End);
+    d_5(R1, A#{extension_number := '$dp_int32'(B, map_get(extension_number, A))}, D, O, End);
 d_5(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_5(A, O), R};
@@ -551,19 +776,35 @@ d_5(Bin, A, D, O, End) ->
     end.
 
 f_5(A0, _O) ->
-    A1 = case A0 of
-             #{extension_number := L1} -> A0#{extension_number := lists:reverse(L1)};
-             #{} -> A0#{extension_number => []}
-         end,
-    A2 = maps:merge(#{base_type_name => <<>>}, A1),
-    '$fin_unk'(A2).
+    A1 = A0#{extension_number := '$rev'(map_get(extension_number, A0))},
+    '$fin_unk'(A1).
+
+i_6() -> #{service => []}.
 
 d_6(<<>>, A, _D, O, none) -> {f_6(A, O), <<>>};
 d_6(<<>>, _A, _D, _O, _End) -> '$egroup'('grpc.reflection.v1alpha.ListServiceResponse');
+d_6(<<10, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_7(B,
+                 i_7(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ListServiceResponse'),
+                 O,
+                 none),
+    d_6(R1, A#{service := [V | map_get(service, A)]}, D, O, End);
+d_6(<<10, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_7(B,
+                 i_7(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ListServiceResponse'),
+                 O,
+                 none),
+    d_6(R1, A#{service := [V | map_get(service, A)]}, D, O, End);
 d_6(<<10, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_7(B, #{}, '$depth'(D, 'grpc.reflection.v1alpha.ListServiceResponse'), O, none),
-    d_6(R1, A#{service => [V | maps:get(service, A, [])]}, D, O, End);
+    {V, _} = d_7(B,
+                 i_7(),
+                 '$depth'(D, 'grpc.reflection.v1alpha.ListServiceResponse'),
+                 O,
+                 none),
+    d_6(R1, A#{service := [V | map_get(service, A)]}, D, O, End);
 d_6(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_6(A, O), R};
@@ -574,18 +815,20 @@ d_6(Bin, A, D, O, End) ->
     end.
 
 f_6(A0, _O) ->
-    A1 = case A0 of
-             #{service := L1} -> A0#{service := lists:reverse(L1)};
-             #{} -> A0#{service => []}
-         end,
+    A1 = A0#{service := '$rev'(map_get(service, A0))},
     '$fin_unk'(A1).
+
+i_7() -> #{name => <<>>}.
 
 d_7(<<>>, A, _D, O, none) -> {f_7(A, O), <<>>};
 d_7(<<>>, _A, _D, _O, _End) -> '$egroup'('grpc.reflection.v1alpha.ServiceResponse');
+d_7(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServiceResponse', name),
+    d_7(R1, A#{name := V}, D, O, End);
 d_7(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ServiceResponse', name),
-    d_7(R1, A#{name => V}, D, O, End);
+    d_7(R1, A#{name := V}, D, O, End);
 d_7(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_7(A, O), R};
@@ -595,20 +838,25 @@ d_7(Bin, A, D, O, End) ->
             d_7(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_7(A0, _O) ->
-    A1 = maps:merge(#{name => <<>>}, A0),
-    '$fin_unk'(A1).
+f_7(A0, _O) -> '$fin_unk'(A0).
+
+i_8() -> #{error_code => 0, error_message => <<>>}.
 
 d_8(<<>>, A, _D, O, none) -> {f_8(A, O), <<>>};
 d_8(<<>>, _A, _D, _O, _End) -> '$egroup'('grpc.reflection.v1alpha.ErrorResponse');
+d_8(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_8(R1, A#{error_code := V0}, D, O, End);
 d_8(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_8(R1, A#{error_code => V}, D, O, End);
+    d_8(R1, A#{error_code := V}, D, O, End);
+d_8(<<18, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'grpc.reflection.v1alpha.ErrorResponse', error_message),
+    d_8(R1, A#{error_message := V}, D, O, End);
 d_8(<<18, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'grpc.reflection.v1alpha.ErrorResponse', error_message),
-    d_8(R1, A#{error_message => V}, D, O, End);
+    d_8(R1, A#{error_message := V}, D, O, End);
 d_8(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_8(A, O), R};
@@ -619,9 +867,7 @@ d_8(Bin, A, D, O, End) ->
             d_8(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_8(A0, _O) ->
-    A1 = maps:merge(#{error_code => 0, error_message => <<>>}, A0),
-    '$fin_unk'(A1).
+f_8(A0, _O) -> '$fin_unk'(A0).
 
 -spec merge_msgs(map(), map(), atom()) -> map().
 
@@ -1224,9 +1470,42 @@ from_json(Term, Name, Opts) ->
     #{deterministic => proplists:get_bool(deterministic, Opts)}.
 
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X1 bsl 7 bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
-    {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7,
+        R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1,
+        X7:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 0:1, X8:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49)
+         bor (X8 bsl 56),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) ->
+    {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+          (X6 bsl 42)
+          bor (X7 bsl 49)
+          bor (X8 bsl 56)
+          bor (X9 bsl 63))
+         band 18446744073709551615,
+     R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 
 '$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
@@ -1290,6 +1569,10 @@ from_json(Term, Name, Opts) ->
     A#{'$unknown' := iolist_to_binary(lists:reverse(U))};
 '$fin_unk'(A) -> A.
 
+'$rev'([]) -> [];
+'$rev'([_] = L) -> L;
+'$rev'(L) -> lists:reverse(L).
+
 '$depth'(0, Msg) -> erlang:error({protobuf_decode, max_depth, #{message => Msg}});
 '$depth'(D, _Msg) -> D - 1.
 
@@ -1306,6 +1589,9 @@ from_json(Term, Name, Opts) ->
 
 '$dp_int32'(<<>>, Acc) -> Acc;
 '$dp_int32'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_int32'(R, [X | Acc]);
+'$dp_int32'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) ->
+    X = X1 bsl 7 bor X0,
+    '$dp_int32'(R, [X | Acc]);
 '$dp_int32'(B, Acc) ->
     {V, R} = '$dv'(B),
     '$dp_int32'(R, ['$i32'(V) | Acc]).

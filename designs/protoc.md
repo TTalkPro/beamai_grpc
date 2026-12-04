@@ -348,6 +348,12 @@ ServiceDef :: #{name := <<"helloworld.Greeter">>,
   - `requires_utf8_validation` 为真时做 UTF-8 校验，失败抛 `{invalid_utf8, Field}`。
   - 嵌套深度上限缺省 100。
   - 重复出现的 singular message 字段做合并；重复出现的 singular 标量取最后一个。
+  - 累加器初值 `i_<id>()` 已经放好不需要记录存在性的字段（隐式存在性的零值、repeated 的 `[]`、map 的 `#{}`），
+    这些字段读到时用 `A#{K := V}` 更新，map 形状始终不变，收尾不用 `maps:merge`；显式存在性字段读到才加键。
+  - 短值在函数头里直接匹配，不经返回元组的帮助函数：1～2 字节的 varint、定长整数、浮点（NaN / 无穷大匹配不上
+    float 段，落到通用子句）、长度前缀 1～2 字节的 bytes / string / 子消息 / map entry；map entry 函数同样按 tag
+    匹配函数头。通用子句的 `'$dv'` 展开到 10 字节，packed 循环的 varint 展开到 2 字节。
+  - `i_<id>/0`、`'$depth'/2`、`'$fin_unk'/1`、`'$rev'/1` 用 `-compile({inline, ...})` 内联。
 - 热路径不调用运行时模块：varint、zigzag、packed 循环等帮助函数（`bpc_gen_helpers`）按用到的名字附带进每个生成模块。冷路径（JSON、扩展、`Any`）调用 beamai_protobuf。
 - 合并 `m_<id>`、校验 `v_<id>`、收尾 `f_<id>`（repeated 反转、隐式存在性补零值、map 补空 map、required 检查）；对外之外还导出 `/3`、`/5`、`/3`、`/3`（以及有扩展时的 `/3`、`/4`）供跨模块调用。
 - 基准见 [bench-protobuf.md](bench-protobuf.md)。

@@ -72,7 +72,12 @@ generate(File, Result, Opts) ->
         ++ record_functions(M),
     Header = header(M),
     Types = [bpc_gen_records:definitions(M), bpc_gen_types:types(M)],
-    Erl = render([Header, Types, Funs, bpc_gen_helpers:select(Funs)]),
+    Inline = bpc_gen_decode:inline(M) ++ bpc_gen_helpers:inline(Funs),
+    InlineAttr = case Inline of
+                     [] -> [];
+                     _ -> ["-compile({inline, [", lists:join(", ", Inline), "]}).\n"]
+                 end,
+    Erl = render([Header, InlineAttr, Types, Funs, bpc_gen_helpers:select(Funs)]),
     #{module => maps:get(module, M), erl => Erl, hrl => bpc_gen_types:hrl(M)}.
 
 record_functions(#{msg_format := F} = M) when F =/= maps ->

@@ -39,6 +39,16 @@
 
 -dialyzer({nowarn_function, [{ee_2, 1}, {ee_1, 1}, {ee_3, 1}]}).
 
+-compile({inline,
+          [{i_1, 0},
+           {i_2, 0},
+           {i_3, 0},
+           {i_4, 0},
+           {i_5, 0},
+           {'$depth', 2},
+           {'$fin_unk', 1},
+           {'$rev', 1}]}).
+
 -type 'google.protobuf.Field.Kind'() :: 'TYPE_BOOL' |
                                         'TYPE_BYTES' |
                                         'TYPE_DOUBLE' |
@@ -339,6 +349,13 @@ ee_3(V) -> erlang:error({protobuf_encode, {bad_enum, 'google.protobuf.Syntax', V
 
 -spec decode_msg(binary(), atom(), list() | map()) -> map().
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
@@ -351,32 +368,90 @@ decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
 -spec '$decode'(binary(), atom(), non_neg_integer(), map(),
                 none | pos_integer()) -> {map(), binary()}.
 
-'$decode'(Bin, 'google.protobuf.Type', D, O, End) -> d_1(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.Field', D, O, End) -> d_2(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.Enum', D, O, End) -> d_3(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.EnumValue', D, O, End) -> d_4(Bin, #{}, D, O, End);
-'$decode'(Bin, 'google.protobuf.Option', D, O, End) -> d_5(Bin, #{}, D, O, End);
+'$decode'(Bin, 'google.protobuf.Type', D, O, End) -> d_1(Bin, i_1(), D, O, End);
+'$decode'(Bin, 'google.protobuf.Field', D, O, End) -> d_2(Bin, i_2(), D, O, End);
+'$decode'(Bin, 'google.protobuf.Enum', D, O, End) -> d_3(Bin, i_3(), D, O, End);
+'$decode'(Bin, 'google.protobuf.EnumValue', D, O, End) -> d_4(Bin, i_4(), D, O, End);
+'$decode'(Bin, 'google.protobuf.Option', D, O, End) -> d_5(Bin, i_5(), D, O, End);
 '$decode'(_Bin, Name, _D, _O, _End) ->
     erlang:error({protobuf_decode, unknown_message, #{message => Name}}).
 
+i_1() ->
+    #{name => <<>>, fields => [], oneofs => [], options => [], syntax => 'SYNTAX_PROTO2',
+      edition => <<>>}.
+
 d_1(<<>>, A, _D, O, none) -> {f_1(A, O), <<>>};
 d_1(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.Type');
+d_1(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Type', name),
+    d_1(R1, A#{name := V}, D, O, End);
 d_1(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Type', name),
-    d_1(R1, A#{name => V}, D, O, End);
+    d_1(R1, A#{name := V}, D, O, End);
+d_1(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_2(B, i_2(), '$depth'(D, 'google.protobuf.Type'), O, none),
+    d_1(R1, A#{fields := [V | map_get(fields, A)]}, D, O, End);
+d_1(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_2(B, i_2(), '$depth'(D, 'google.protobuf.Type'), O, none),
+    d_1(R1, A#{fields := [V | map_get(fields, A)]}, D, O, End);
 d_1(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_2(B, #{}, '$depth'(D, 'google.protobuf.Type'), O, none),
-    d_1(R1, A#{fields => [V | maps:get(fields, A, [])]}, D, O, End);
+    {V, _} = d_2(B, i_2(), '$depth'(D, 'google.protobuf.Type'), O, none),
+    d_1(R1, A#{fields := [V | map_get(fields, A)]}, D, O, End);
+d_1(<<26, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Type', oneofs),
+    d_1(R1, A#{oneofs := [V | map_get(oneofs, A)]}, D, O, End);
 d_1(<<26, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Type', oneofs),
-    d_1(R1, A#{oneofs => [V | maps:get(oneofs, A, [])]}, D, O, End);
+    d_1(R1, A#{oneofs := [V | map_get(oneofs, A)]}, D, O, End);
+d_1(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Type'), O, none),
+    d_1(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
+d_1(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Type'), O, none),
+    d_1(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
 d_1(<<34, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_5(B, #{}, '$depth'(D, 'google.protobuf.Type'), O, none),
-    d_1(R1, A#{options => [V | maps:get(options, A, [])]}, D, O, End);
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Type'), O, none),
+    d_1(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
+d_1(<<42, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_source_context_pb:'$decode'(B,
+                                                         'google.protobuf.SourceContext',
+                                                         '$depth'(D, 'google.protobuf.Type'),
+                                                         O,
+                                                         none),
+    d_1(R1,
+        case A of
+            #{source_context := Old} ->
+                A#{source_context :=
+                       google_protobuf_source_context_pb:'$merge'(Old,
+                                                                  V,
+                                                                  'google.protobuf.SourceContext')};
+            #{} -> A#{source_context => V}
+        end,
+        D,
+        O,
+        End);
+d_1(<<42, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_source_context_pb:'$decode'(B,
+                                                         'google.protobuf.SourceContext',
+                                                         '$depth'(D, 'google.protobuf.Type'),
+                                                         O,
+                                                         none),
+    d_1(R1,
+        case A of
+            #{source_context := Old} ->
+                A#{source_context :=
+                       google_protobuf_source_context_pb:'$merge'(Old,
+                                                                  V,
+                                                                  'google.protobuf.SourceContext')};
+            #{} -> A#{source_context => V}
+        end,
+        D,
+        O,
+        End);
 d_1(<<42, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_source_context_pb:'$decode'(B,
@@ -396,14 +471,20 @@ d_1(<<42, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_1(<<48, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    V = de_3(V0),
+    d_1(R1, A#{syntax := V}, D, O, End);
 d_1(<<48, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_3('$i32'(V0)),
-    d_1(R1, A#{syntax => V}, D, O, End);
+    d_1(R1, A#{syntax := V}, D, O, End);
+d_1(<<58, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Type', edition),
+    d_1(R1, A#{edition := V}, D, O, End);
 d_1(<<58, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Type', edition),
-    d_1(R1, A#{edition => V}, D, O, End);
+    d_1(R1, A#{edition := V}, D, O, End);
 d_1(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_1(A, O), R};
@@ -422,63 +503,86 @@ d_1(Bin, A, D, O, End) ->
     end.
 
 f_1(A0, _O) ->
-    A1 = case A0 of
-             #{fields := L1} -> A0#{fields := lists:reverse(L1)};
-             #{} -> A0#{fields => []}
-         end,
-    A2 = case A1 of
-             #{oneofs := L2} -> A1#{oneofs := lists:reverse(L2)};
-             #{} -> A1#{oneofs => []}
-         end,
-    A3 = case A2 of
-             #{options := L3} -> A2#{options := lists:reverse(L3)};
-             #{} -> A2#{options => []}
-         end,
-    A4 = maps:merge(#{name => <<>>, syntax => 'SYNTAX_PROTO2', edition => <<>>}, A3),
-    '$fin_unk'(A4).
+    A1 = A0#{fields := '$rev'(map_get(fields, A0)), oneofs := '$rev'(map_get(oneofs, A0)),
+             options := '$rev'(map_get(options, A0))},
+    '$fin_unk'(A1).
+
+i_2() ->
+    #{kind => 'TYPE_UNKNOWN', cardinality => 'CARDINALITY_UNKNOWN', number => 0, name => <<>>,
+      type_url => <<>>, oneof_index => 0, packed => false, options => [], json_name => <<>>,
+      default_value => <<>>}.
 
 d_2(<<>>, A, _D, O, none) -> {f_2(A, O), <<>>};
 d_2(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.Field');
+d_2(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    V = de_2(V0),
+    d_2(R1, A#{kind := V}, D, O, End);
 d_2(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_2('$i32'(V0)),
-    d_2(R1, A#{kind => V}, D, O, End);
+    d_2(R1, A#{kind := V}, D, O, End);
+d_2(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    V = de_1(V0),
+    d_2(R1, A#{cardinality := V}, D, O, End);
 d_2(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_1('$i32'(V0)),
-    d_2(R1, A#{cardinality => V}, D, O, End);
+    d_2(R1, A#{cardinality := V}, D, O, End);
+d_2(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_2(R1, A#{number := V0}, D, O, End);
 d_2(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_2(R1, A#{number => V}, D, O, End);
+    d_2(R1, A#{number := V}, D, O, End);
+d_2(<<34, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Field', name),
+    d_2(R1, A#{name := V}, D, O, End);
 d_2(<<34, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Field', name),
-    d_2(R1, A#{name => V}, D, O, End);
+    d_2(R1, A#{name := V}, D, O, End);
+d_2(<<50, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Field', type_url),
+    d_2(R1, A#{type_url := V}, D, O, End);
 d_2(<<50, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Field', type_url),
-    d_2(R1, A#{type_url => V}, D, O, End);
+    d_2(R1, A#{type_url := V}, D, O, End);
+d_2(<<56, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{oneof_index := V0}, D, O, End);
 d_2(<<56, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_2(R1, A#{oneof_index => V}, D, O, End);
+    d_2(R1, A#{oneof_index := V}, D, O, End);
+d_2(<<64, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{packed := V0 =/= 0}, D, O, End);
 d_2(<<64, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0 =/= 0,
-    d_2(R1, A#{packed => V}, D, O, End);
+    d_2(R1, A#{packed := V}, D, O, End);
+d_2(<<74, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Field'), O, none),
+    d_2(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
+d_2(<<74, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Field'), O, none),
+    d_2(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
 d_2(<<74, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_5(B, #{}, '$depth'(D, 'google.protobuf.Field'), O, none),
-    d_2(R1, A#{options => [V | maps:get(options, A, [])]}, D, O, End);
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Field'), O, none),
+    d_2(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
+d_2(<<82, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Field', json_name),
+    d_2(R1, A#{json_name := V}, D, O, End);
 d_2(<<82, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Field', json_name),
-    d_2(R1, A#{json_name => V}, D, O, End);
+    d_2(R1, A#{json_name := V}, D, O, End);
+d_2(<<90, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Field', default_value),
+    d_2(R1, A#{default_value := V}, D, O, End);
 d_2(<<90, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Field', default_value),
-    d_2(R1, A#{default_value => V}, D, O, End);
+    d_2(R1, A#{default_value := V}, D, O, End);
 d_2(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_2(A, O), R};
@@ -500,30 +604,78 @@ d_2(Bin, A, D, O, End) ->
     end.
 
 f_2(A0, _O) ->
-    A1 = case A0 of
-             #{options := L1} -> A0#{options := lists:reverse(L1)};
-             #{} -> A0#{options => []}
-         end,
-    A2 = maps:merge(#{kind => 'TYPE_UNKNOWN', cardinality => 'CARDINALITY_UNKNOWN',
-                      number => 0, name => <<>>, type_url => <<>>, oneof_index => 0,
-                      packed => false, json_name => <<>>, default_value => <<>>},
-                    A1),
-    '$fin_unk'(A2).
+    A1 = A0#{options := '$rev'(map_get(options, A0))},
+    '$fin_unk'(A1).
+
+i_3() ->
+    #{name => <<>>, enumvalue => [], options => [], syntax => 'SYNTAX_PROTO2',
+      edition => <<>>}.
 
 d_3(<<>>, A, _D, O, none) -> {f_3(A, O), <<>>};
 d_3(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.Enum');
+d_3(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Enum', name),
+    d_3(R1, A#{name := V}, D, O, End);
 d_3(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Enum', name),
-    d_3(R1, A#{name => V}, D, O, End);
+    d_3(R1, A#{name := V}, D, O, End);
+d_3(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_4(B, i_4(), '$depth'(D, 'google.protobuf.Enum'), O, none),
+    d_3(R1, A#{enumvalue := [V | map_get(enumvalue, A)]}, D, O, End);
+d_3(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_4(B, i_4(), '$depth'(D, 'google.protobuf.Enum'), O, none),
+    d_3(R1, A#{enumvalue := [V | map_get(enumvalue, A)]}, D, O, End);
 d_3(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_4(B, #{}, '$depth'(D, 'google.protobuf.Enum'), O, none),
-    d_3(R1, A#{enumvalue => [V | maps:get(enumvalue, A, [])]}, D, O, End);
+    {V, _} = d_4(B, i_4(), '$depth'(D, 'google.protobuf.Enum'), O, none),
+    d_3(R1, A#{enumvalue := [V | map_get(enumvalue, A)]}, D, O, End);
+d_3(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Enum'), O, none),
+    d_3(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
+d_3(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Enum'), O, none),
+    d_3(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
 d_3(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_5(B, #{}, '$depth'(D, 'google.protobuf.Enum'), O, none),
-    d_3(R1, A#{options => [V | maps:get(options, A, [])]}, D, O, End);
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.Enum'), O, none),
+    d_3(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
+d_3(<<34, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_source_context_pb:'$decode'(B,
+                                                         'google.protobuf.SourceContext',
+                                                         '$depth'(D, 'google.protobuf.Enum'),
+                                                         O,
+                                                         none),
+    d_3(R1,
+        case A of
+            #{source_context := Old} ->
+                A#{source_context :=
+                       google_protobuf_source_context_pb:'$merge'(Old,
+                                                                  V,
+                                                                  'google.protobuf.SourceContext')};
+            #{} -> A#{source_context => V}
+        end,
+        D,
+        O,
+        End);
+d_3(<<34, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_source_context_pb:'$decode'(B,
+                                                         'google.protobuf.SourceContext',
+                                                         '$depth'(D, 'google.protobuf.Enum'),
+                                                         O,
+                                                         none),
+    d_3(R1,
+        case A of
+            #{source_context := Old} ->
+                A#{source_context :=
+                       google_protobuf_source_context_pb:'$merge'(Old,
+                                                                  V,
+                                                                  'google.protobuf.SourceContext')};
+            #{} -> A#{source_context => V}
+        end,
+        D,
+        O,
+        End);
 d_3(<<34, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_source_context_pb:'$decode'(B,
@@ -543,14 +695,20 @@ d_3(<<34, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_3(<<40, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    V = de_3(V0),
+    d_3(R1, A#{syntax := V}, D, O, End);
 d_3(<<40, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = de_3('$i32'(V0)),
-    d_3(R1, A#{syntax => V}, D, O, End);
+    d_3(R1, A#{syntax := V}, D, O, End);
+d_3(<<50, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Enum', edition),
+    d_3(R1, A#{edition := V}, D, O, End);
 d_3(<<50, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Enum', edition),
-    d_3(R1, A#{edition => V}, D, O, End);
+    d_3(R1, A#{edition := V}, D, O, End);
 d_3(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_3(A, O), R};
@@ -562,31 +720,36 @@ d_3(Bin, A, D, O, End) ->
     end.
 
 f_3(A0, _O) ->
-    A1 = case A0 of
-             #{enumvalue := L1} -> A0#{enumvalue := lists:reverse(L1)};
-             #{} -> A0#{enumvalue => []}
-         end,
-    A2 = case A1 of
-             #{options := L2} -> A1#{options := lists:reverse(L2)};
-             #{} -> A1#{options => []}
-         end,
-    A3 = maps:merge(#{name => <<>>, syntax => 'SYNTAX_PROTO2', edition => <<>>}, A2),
-    '$fin_unk'(A3).
+    A1 = A0#{enumvalue := '$rev'(map_get(enumvalue, A0)),
+             options := '$rev'(map_get(options, A0))},
+    '$fin_unk'(A1).
+
+i_4() -> #{name => <<>>, number => 0, options => []}.
 
 d_4(<<>>, A, _D, O, none) -> {f_4(A, O), <<>>};
 d_4(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.EnumValue');
+d_4(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.EnumValue', name),
+    d_4(R1, A#{name := V}, D, O, End);
 d_4(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.EnumValue', name),
-    d_4(R1, A#{name => V}, D, O, End);
+    d_4(R1, A#{name := V}, D, O, End);
+d_4(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_4(R1, A#{number := V0}, D, O, End);
 d_4(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
-    d_4(R1, A#{number => V}, D, O, End);
+    d_4(R1, A#{number := V}, D, O, End);
+d_4(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.EnumValue'), O, none),
+    d_4(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
+d_4(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.EnumValue'), O, none),
+    d_4(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
 d_4(<<26, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
-    {V, _} = d_5(B, #{}, '$depth'(D, 'google.protobuf.EnumValue'), O, none),
-    d_4(R1, A#{options => [V | maps:get(options, A, [])]}, D, O, End);
+    {V, _} = d_5(B, i_5(), '$depth'(D, 'google.protobuf.EnumValue'), O, none),
+    d_4(R1, A#{options := [V | map_get(options, A)]}, D, O, End);
 d_4(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_4(A, O), R};
@@ -598,19 +761,50 @@ d_4(Bin, A, D, O, End) ->
     end.
 
 f_4(A0, _O) ->
-    A1 = case A0 of
-             #{options := L1} -> A0#{options := lists:reverse(L1)};
-             #{} -> A0#{options => []}
-         end,
-    A2 = maps:merge(#{name => <<>>, number => 0}, A1),
-    '$fin_unk'(A2).
+    A1 = A0#{options := '$rev'(map_get(options, A0))},
+    '$fin_unk'(A1).
+
+i_5() -> #{name => <<>>}.
 
 d_5(<<>>, A, _D, O, none) -> {f_5(A, O), <<>>};
 d_5(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.Option');
+d_5(<<10, 0:1, L:7, V0:L/binary, R1/binary>>, A, D, O, End) ->
+    V = '$utf8'(V0, 'google.protobuf.Option', name),
+    d_5(R1, A#{name := V}, D, O, End);
 d_5(<<10, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dlen'(R),
     V = '$utf8'(V0, 'google.protobuf.Option', name),
-    d_5(R1, A#{name => V}, D, O, End);
+    d_5(R1, A#{name := V}, D, O, End);
+d_5(<<18, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_any_pb:'$decode'(B,
+                                              'google.protobuf.Any',
+                                              '$depth'(D, 'google.protobuf.Option'),
+                                              O,
+                                              none),
+    d_5(R1,
+        case A of
+            #{value := Old} ->
+                A#{value := google_protobuf_any_pb:'$merge'(Old, V, 'google.protobuf.Any')};
+            #{} -> A#{value => V}
+        end,
+        D,
+        O,
+        End);
+d_5(<<18, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_any_pb:'$decode'(B,
+                                              'google.protobuf.Any',
+                                              '$depth'(D, 'google.protobuf.Option'),
+                                              O,
+                                              none),
+    d_5(R1,
+        case A of
+            #{value := Old} ->
+                A#{value := google_protobuf_any_pb:'$merge'(Old, V, 'google.protobuf.Any')};
+            #{} -> A#{value => V}
+        end,
+        D,
+        O,
+        End);
 d_5(<<18, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_any_pb:'$decode'(B,
@@ -637,9 +831,7 @@ d_5(Bin, A, D, O, End) ->
             d_5(R1, '$unk'('$raw'(Bin, R1), A, O), D, O, End)
     end.
 
-f_5(A0, _O) ->
-    A1 = maps:merge(#{name => <<>>}, A0),
-    '$fin_unk'(A1).
+f_5(A0, _O) -> '$fin_unk'(A0).
 
 de_1(0) -> 'CARDINALITY_UNKNOWN';
 de_1(1) -> 'CARDINALITY_OPTIONAL';
@@ -1225,9 +1417,42 @@ from_json(Term, Name, Opts) ->
     #{deterministic => proplists:get_bool(deterministic, Opts)}.
 
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X1 bsl 7 bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
-    {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7,
+        R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1,
+        X7:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 0:1, X8:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49)
+         bor (X8 bsl 56),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) ->
+    {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+          (X6 bsl 42)
+          bor (X7 bsl 49)
+          bor (X8 bsl 56)
+          bor (X9 bsl 63))
+         band 18446744073709551615,
+     R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 
 '$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
@@ -1290,6 +1515,10 @@ from_json(Term, Name, Opts) ->
 '$fin_unk'(#{'$unknown' := U} = A) ->
     A#{'$unknown' := iolist_to_binary(lists:reverse(U))};
 '$fin_unk'(A) -> A.
+
+'$rev'([]) -> [];
+'$rev'([_] = L) -> L;
+'$rev'(L) -> lists:reverse(L).
 
 '$depth'(0, Msg) -> erlang:error({protobuf_decode, max_depth, #{message => Msg}});
 '$depth'(D, _Msg) -> D - 1.

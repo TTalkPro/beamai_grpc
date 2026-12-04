@@ -173,21 +173,33 @@ value(#{kind := enum, enum := E}, _Depth, #{enums := Es}) ->
 value(#{msg := {_, N}}, Depth, I) ->
     msg(N, Depth, I).
 
-scalar(int32) -> integer(-2147483648, 2147483647);
-scalar(sint32) -> integer(-2147483648, 2147483647);
-scalar(sfixed32) -> integer(-2147483648, 2147483647);
-scalar(int64) -> integer(-9223372036854775808, 9223372036854775807);
-scalar(sint64) -> integer(-9223372036854775808, 9223372036854775807);
-scalar(sfixed64) -> integer(-9223372036854775808, 9223372036854775807);
-scalar(uint32) -> integer(0, 4294967295);
-scalar(fixed32) -> integer(0, 4294967295);
-scalar(uint64) -> integer(0, 18446744073709551615);
-scalar(fixed64) -> integer(0, 18446744073709551615);
+scalar(int32) -> int(-2147483648, 2147483647);
+scalar(sint32) -> int(-2147483648, 2147483647);
+scalar(sfixed32) -> int(-2147483648, 2147483647);
+scalar(int64) -> int(-9223372036854775808, 9223372036854775807);
+scalar(sint64) -> int(-9223372036854775808, 9223372036854775807);
+scalar(sfixed64) -> int(-9223372036854775808, 9223372036854775807);
+scalar(uint32) -> int(0, 4294967295);
+scalar(fixed32) -> int(0, 4294967295);
+scalar(uint64) -> int(0, 18446744073709551615);
+scalar(fixed64) -> int(0, 18446744073709551615);
 scalar(bool) -> boolean();
 %% float：取 float32 能精确表示的值，外加特殊值
 scalar(float) -> frequency([{8, ?LET(X, integer(-1000000, 1000000), X / 8)},
                             {1, elements([infinity, '-infinity', nan])}]);
 scalar(double) -> frequency([{8, float()}, {1, elements([infinity, '-infinity', nan])}]);
-scalar(string) -> ?LET(L, list(oneof([range(32, 126), range(16#4E00, 16#4E40), range(16#1F600, 16#1F610)])),
-                       unicode:characters_to_binary(L));
-scalar(bytes) -> binary().
+scalar(string) -> frequency([{6, ?LET(L, list(oneof([range(32, 126), range(16#4E00, 16#4E40),
+                                                      range(16#1F600, 16#1F610)])),
+                                     unicode:characters_to_binary(L))},
+                             {1, ?LET(N, len_edge(), binary:copy(<<"a">>, N))}]);
+scalar(bytes) -> frequency([{6, binary()}, {1, ?LET(N, len_edge(), binary(N))}]).
+
+%% 整数：一半取全范围，一半取 varint 各字节数的边界（2^7k ± 1）与它们的相反数，
+%% 覆盖解码的函数头快速子句（1～2 字节）与展开的 '$dv'（3～10 字节）
+int(Lo, Hi) ->
+    Edges = lists:usort([V || K <- lists:seq(1, 9), B <- [1 bsl (7 * K)], D <- [-1, 0, 1],
+                              S <- [1, -1], V <- [S * (B + D)], V >= Lo, V =< Hi] ++ [0, Lo, Hi]),
+    frequency([{1, integer(Lo, Hi)}, {1, elements(Edges)}]).
+
+%% 长度前缀 1 / 2 / 3 字节的边界
+len_edge() -> elements([127, 128, 129, 16383, 16384, 16385]).

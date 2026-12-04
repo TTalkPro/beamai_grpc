@@ -6,7 +6,7 @@
 只输出生成代码里实际引用到的那些（xref 的 `locals_not_used` 不会报）。
 """.
 
--export([select/1]).
+-export([select/1, inline/1]).
 
 -doc "按生成代码文本里出现的名字，选出要附带的帮助函数（含它们互相引用的）。".
 -spec select(iodata()) -> iodata().
@@ -29,6 +29,14 @@ closure([N | Rest], Acc) ->
 uses(Bin, Name) ->
     [Base | _] = binary:split(Name, <<"/">>),
     binary:match(Bin, <<"'", Base/binary, "'(">>) =/= nomatch.
+
+-doc "选中的帮助函数里，小到值得让编译器内联的那些（`-compile({inline, ...})` 用）。".
+-spec inline(iodata()) -> [string()].
+inline(Text) ->
+    Bin = unicode:characters_to_binary(Text),
+    Used = closure([N || {N, _} <- defs(), uses(Bin, N)], []),
+    [F || {N, F} <- [{<<"$depth">>, "'$depth'/2"}, {<<"$fin_unk">>, "'$fin_unk'/1"}, {<<"$rev">>, "'$rev'/1"}],
+          lists:member(N, Used)].
 
 defs() ->
     [%% ---- 编码 ----
@@ -143,8 +151,15 @@ defs() ->
      %% ---- 解码 ----
      {<<"$dv">>, <<"
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {(X1 bsl 7) bor X0, R};
-'$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) -> {(X2 bsl 14) bor (X1 bsl 7) bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) -> {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) -> {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) -> {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) -> {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7, R/binary>>) -> {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor (X6 bsl 42), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1, X7:7, R/binary>>) -> {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor (X6 bsl 42) bor (X7 bsl 49), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1, X7:7, 0:1, X8:7, R/binary>>) -> {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor (X6 bsl 42) bor (X7 bsl 49) bor (X8 bsl 56), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1, X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) -> {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor (X6 bsl 42) bor (X7 bsl 49) bor (X8 bsl 56) bor (X9 bsl 63)) band 18446744073709551615, R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 ">>},
      {<<"$dtag">>, <<"
@@ -254,6 +269,11 @@ defs() ->
     A#{'$extensions' := maps:map(fun(_, {raw, L}) -> {raw, iolist_to_binary(lists:reverse(L))}; (_, V) -> V end, X)};
 '$fin_ext'(A) -> A.
 ">>},
+     {<<"$rev">>, <<"
+'$rev'([]) -> [];
+'$rev'([_] = L) -> L;
+'$rev'(L) -> lists:reverse(L).
+">>},
      {<<"$depth">>, <<"
 '$depth'(0, Msg) -> erlang:error({protobuf_decode, max_depth, #{message => Msg}});
 '$depth'(D, _Msg) -> D - 1.
@@ -276,41 +296,49 @@ defs() ->
      {<<"$dp_int32">>, <<"
 '$dp_int32'(<<>>, Acc) -> Acc;
 '$dp_int32'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_int32'(R, [X | Acc]);
+'$dp_int32'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_int32'(R, [X | Acc]);
 '$dp_int32'(B, Acc) -> {V, R} = '$dv'(B), '$dp_int32'(R, ['$i32'(V) | Acc]).
 ">>},
      {<<"$dp_int64">>, <<"
 '$dp_int64'(<<>>, Acc) -> Acc;
 '$dp_int64'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_int64'(R, [X | Acc]);
+'$dp_int64'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_int64'(R, [X | Acc]);
 '$dp_int64'(B, Acc) -> {V, R} = '$dv'(B), '$dp_int64'(R, ['$i64'(V) | Acc]).
 ">>},
      {<<"$dp_uint32">>, <<"
 '$dp_uint32'(<<>>, Acc) -> Acc;
 '$dp_uint32'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_uint32'(R, [X | Acc]);
+'$dp_uint32'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_uint32'(R, [X | Acc]);
 '$dp_uint32'(B, Acc) -> {V, R} = '$dv'(B), '$dp_uint32'(R, ['$u32'(V) | Acc]).
 ">>},
      {<<"$dp_uint64">>, <<"
 '$dp_uint64'(<<>>, Acc) -> Acc;
 '$dp_uint64'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_uint64'(R, [X | Acc]);
+'$dp_uint64'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_uint64'(R, [X | Acc]);
 '$dp_uint64'(B, Acc) -> {V, R} = '$dv'(B), '$dp_uint64'(R, [V | Acc]).
 ">>},
      {<<"$dp_sint32">>, <<"
 '$dp_sint32'(<<>>, Acc) -> Acc;
 '$dp_sint32'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_sint32'(R, [(X bsr 1) bxor -(X band 1) | Acc]);
+'$dp_sint32'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_sint32'(R, [(X bsr 1) bxor -(X band 1) | Acc]);
 '$dp_sint32'(B, Acc) -> {V, R} = '$dv'(B), '$dp_sint32'(R, ['$dzz32'(V) | Acc]).
 ">>},
      {<<"$dp_sint64">>, <<"
 '$dp_sint64'(<<>>, Acc) -> Acc;
 '$dp_sint64'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_sint64'(R, [(X bsr 1) bxor -(X band 1) | Acc]);
+'$dp_sint64'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_sint64'(R, [(X bsr 1) bxor -(X band 1) | Acc]);
 '$dp_sint64'(B, Acc) -> {V, R} = '$dv'(B), '$dp_sint64'(R, ['$dzz64'(V) | Acc]).
 ">>},
      {<<"$dp_bool">>, <<"
 '$dp_bool'(<<>>, Acc) -> Acc;
 '$dp_bool'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_bool'(R, [X =/= 0 | Acc]);
+'$dp_bool'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_bool'(R, [X =/= 0 | Acc]);
 '$dp_bool'(B, Acc) -> {V, R} = '$dv'(B), '$dp_bool'(R, [V =/= 0 | Acc]).
 ">>},
      {<<"$dp_varint">>, <<"
 '$dp_varint'(<<>>, Acc) -> Acc;
 '$dp_varint'(<<0:1, X:7, R/binary>>, Acc) -> '$dp_varint'(R, [X | Acc]);
+'$dp_varint'(<<1:1, X0:7, 0:1, X1:7, R/binary>>, Acc) -> X = (X1 bsl 7) bor X0, '$dp_varint'(R, [X | Acc]);
 '$dp_varint'(B, Acc) -> {V, R} = '$dv'(B), '$dp_varint'(R, [V | Acc]).
 ">>},
      {<<"$dp_fixed32">>, <<"

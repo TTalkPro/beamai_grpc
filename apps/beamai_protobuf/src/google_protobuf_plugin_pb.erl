@@ -36,6 +36,9 @@
 
 -dialyzer({nowarn_function, [{ee_1, 1}]}).
 
+-compile({inline,
+          [{i_1, 0}, {i_2, 0}, {i_3, 0}, {i_4, 0}, {'$depth', 2}, {'$fin_unk', 1}, {'$rev', 1}]}).
+
 -type 'google.protobuf.compiler.CodeGeneratorResponse.Feature'() :: 'FEATURE_NONE' |
                                                                     'FEATURE_PROTO3_OPTIONAL' |
                                                                     'FEATURE_SUPPORTS_EDITIONS'.
@@ -235,6 +238,13 @@ ee_1(V) ->
 
 -spec decode_msg(binary(), atom(), list() | map()) -> map().
 
+decode_msg(Bin, Name) when is_binary(Bin) ->
+    {Msg, _} = '$decode'(Bin,
+                         Name,
+                         100,
+                         #{max_depth => 100, discard_unknown => false, check_required => true},
+                         none),
+    Msg;
 decode_msg(Bin, Name) -> decode_msg(Bin, Name, []).
 
 decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
@@ -247,30 +257,38 @@ decode_msg(Bin, Name, Opts) when is_binary(Bin) ->
 -spec '$decode'(binary(), atom(), non_neg_integer(), map(),
                 none | pos_integer()) -> {map(), binary()}.
 
-'$decode'(Bin, 'google.protobuf.compiler.Version', D, O, End) -> d_1(Bin, #{}, D, O, End);
+'$decode'(Bin, 'google.protobuf.compiler.Version', D, O, End) ->
+    d_1(Bin, i_1(), D, O, End);
 '$decode'(Bin, 'google.protobuf.compiler.CodeGeneratorRequest', D, O, End) ->
-    d_2(Bin, #{}, D, O, End);
+    d_2(Bin, i_2(), D, O, End);
 '$decode'(Bin, 'google.protobuf.compiler.CodeGeneratorResponse', D, O, End) ->
-    d_3(Bin, #{}, D, O, End);
+    d_3(Bin, i_3(), D, O, End);
 '$decode'(Bin, 'google.protobuf.compiler.CodeGeneratorResponse.File', D, O, End) ->
-    d_4(Bin, #{}, D, O, End);
+    d_4(Bin, i_4(), D, O, End);
 '$decode'(_Bin, Name, _D, _O, _End) ->
     erlang:error({protobuf_decode, unknown_message, #{message => Name}}).
 
+i_1() -> #{}.
+
 d_1(<<>>, A, _D, O, none) -> {f_1(A, O), <<>>};
 d_1(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.compiler.Version');
+d_1(<<8, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_1(R1, A#{major => V0}, D, O, End);
 d_1(<<8, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_1(R1, A#{major => V}, D, O, End);
+d_1(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_1(R1, A#{minor => V0}, D, O, End);
 d_1(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_1(R1, A#{minor => V}, D, O, End);
+d_1(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) -> d_1(R1, A#{patch => V0}, D, O, End);
 d_1(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_1(R1, A#{patch => V}, D, O, End);
+d_1(<<34, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_1(R1, A#{suffix => V}, D, O, End);
 d_1(<<34, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_1(R1, A#{suffix => V}, D, O, End);
@@ -286,18 +304,23 @@ d_1(Bin, A, D, O, End) ->
 
 f_1(A0, _O) -> '$fin_unk'(A0).
 
+i_2() -> #{file_to_generate => [], proto_file => [], source_file_descriptors => []}.
+
 d_2(<<>>, A, _D, O, none) -> {f_2(A, O), <<>>};
 d_2(<<>>, _A, _D, _O, _End) -> '$egroup'('google.protobuf.compiler.CodeGeneratorRequest');
+d_2(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{file_to_generate := [V | map_get(file_to_generate, A)]}, D, O, End);
 d_2(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
-    d_2(R1, A#{file_to_generate => [V | maps:get(file_to_generate, A, [])]}, D, O, End);
+    d_2(R1, A#{file_to_generate := [V | map_get(file_to_generate, A)]}, D, O, End);
+d_2(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_2(R1, A#{parameter => V}, D, O, End);
 d_2(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_2(R1, A#{parameter => V}, D, O, End);
-d_2(<<26, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
+d_2(<<26, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_1(B,
-                 #{},
+                 i_1(),
                  '$depth'(D, 'google.protobuf.compiler.CodeGeneratorRequest'),
                  O,
                  none),
@@ -309,6 +332,51 @@ d_2(<<26, R/binary>>, A, D, O, End) ->
         D,
         O,
         End);
+d_2(<<26, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_1(B,
+                 i_1(),
+                 '$depth'(D, 'google.protobuf.compiler.CodeGeneratorRequest'),
+                 O,
+                 none),
+    d_2(R1,
+        case A of
+            #{compiler_version := Old} -> A#{compiler_version := m_1(Old, V)};
+            #{} -> A#{compiler_version => V}
+        end,
+        D,
+        O,
+        End);
+d_2(<<26, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_1(B,
+                 i_1(),
+                 '$depth'(D, 'google.protobuf.compiler.CodeGeneratorRequest'),
+                 O,
+                 none),
+    d_2(R1,
+        case A of
+            #{compiler_version := Old} -> A#{compiler_version := m_1(Old, V)};
+            #{} -> A#{compiler_version => V}
+        end,
+        D,
+        O,
+        End);
+d_2(<<122, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
+                                                     'google.protobuf.FileDescriptorProto',
+                                                     '$depth'(D,
+                                                              'google.protobuf.compiler.CodeGeneratorRequest'),
+                                                     O,
+                                                     none),
+    d_2(R1, A#{proto_file := [V | map_get(proto_file, A)]}, D, O, End);
+d_2(<<122, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
+                                                     'google.protobuf.FileDescriptorProto',
+                                                     '$depth'(D,
+                                                              'google.protobuf.compiler.CodeGeneratorRequest'),
+                                                     O,
+                                                     none),
+    d_2(R1, A#{proto_file := [V | map_get(proto_file, A)]}, D, O, End);
 d_2(<<122, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
@@ -317,7 +385,32 @@ d_2(<<122, R/binary>>, A, D, O, End) ->
                                                               'google.protobuf.compiler.CodeGeneratorRequest'),
                                                      O,
                                                      none),
-    d_2(R1, A#{proto_file => [V | maps:get(proto_file, A, [])]}, D, O, End);
+    d_2(R1, A#{proto_file := [V | map_get(proto_file, A)]}, D, O, End);
+d_2(<<138, 1, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
+                                                     'google.protobuf.FileDescriptorProto',
+                                                     '$depth'(D,
+                                                              'google.protobuf.compiler.CodeGeneratorRequest'),
+                                                     O,
+                                                     none),
+    d_2(R1,
+        A#{source_file_descriptors := [V | map_get(source_file_descriptors, A)]},
+        D,
+        O,
+        End);
+d_2(<<138, 1, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+    End) ->
+    {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
+                                                     'google.protobuf.FileDescriptorProto',
+                                                     '$depth'(D,
+                                                              'google.protobuf.compiler.CodeGeneratorRequest'),
+                                                     O,
+                                                     none),
+    d_2(R1,
+        A#{source_file_descriptors := [V | map_get(source_file_descriptors, A)]},
+        D,
+        O,
+        End);
 d_2(<<138, 1, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
@@ -327,7 +420,7 @@ d_2(<<138, 1, R/binary>>, A, D, O, End) ->
                                                      O,
                                                      none),
     d_2(R1,
-        A#{source_file_descriptors => [V | maps:get(source_file_descriptors, A, [])]},
+        A#{source_file_descriptors := [V | map_get(source_file_descriptors, A)]},
         D,
         O,
         End);
@@ -342,46 +435,61 @@ d_2(Bin, A, D, O, End) ->
     end.
 
 f_2(A0, _O) ->
-    A1 = case A0 of
-             #{file_to_generate := L1} -> A0#{file_to_generate := lists:reverse(L1)};
-             #{} -> A0#{file_to_generate => []}
-         end,
-    A2 = case A1 of
-             #{proto_file := L2} -> A1#{proto_file := lists:reverse(L2)};
-             #{} -> A1#{proto_file => []}
-         end,
-    A3 = case A2 of
-             #{source_file_descriptors := L3} -> A2#{source_file_descriptors := lists:reverse(L3)};
-             #{} -> A2#{source_file_descriptors => []}
-         end,
-    '$fin_unk'(A3).
+    A1 = A0#{file_to_generate := '$rev'(map_get(file_to_generate, A0)),
+             proto_file := '$rev'(map_get(proto_file, A0)),
+             source_file_descriptors := '$rev'(map_get(source_file_descriptors, A0))},
+    '$fin_unk'(A1).
+
+i_3() -> #{file => []}.
 
 d_3(<<>>, A, _D, O, none) -> {f_3(A, O), <<>>};
 d_3(<<>>, _A, _D, _O, _End) ->
     '$egroup'('google.protobuf.compiler.CodeGeneratorResponse');
+d_3(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_3(R1, A#{error => V}, D, O, End);
 d_3(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_3(R1, A#{error => V}, D, O, End);
+d_3(<<16, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_3(R1, A#{supported_features => V0}, D, O, End);
 d_3(<<16, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = V0,
     d_3(R1, A#{supported_features => V}, D, O, End);
+d_3(<<24, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_3(R1, A#{minimum_edition => V0}, D, O, End);
 d_3(<<24, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_3(R1, A#{minimum_edition => V}, D, O, End);
+d_3(<<32, 0:1, V0:7, R1/binary>>, A, D, O, End) ->
+    d_3(R1, A#{maximum_edition => V0}, D, O, End);
 d_3(<<32, R/binary>>, A, D, O, End) ->
     {V0, R1} = '$dv'(R),
     V = '$i32'(V0),
     d_3(R1, A#{maximum_edition => V}, D, O, End);
-d_3(<<122, R/binary>>, A, D, O, End) ->
-    {B, R1} = '$dlen'(R),
+d_3(<<122, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
     {V, _} = d_4(B,
-                 #{},
+                 i_4(),
                  '$depth'(D, 'google.protobuf.compiler.CodeGeneratorResponse'),
                  O,
                  none),
-    d_3(R1, A#{file => [V | maps:get(file, A, [])]}, D, O, End);
+    d_3(R1, A#{file := [V | map_get(file, A)]}, D, O, End);
+d_3(<<122, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = d_4(B,
+                 i_4(),
+                 '$depth'(D, 'google.protobuf.compiler.CodeGeneratorResponse'),
+                 O,
+                 none),
+    d_3(R1, A#{file := [V | map_get(file, A)]}, D, O, End);
+d_3(<<122, R/binary>>, A, D, O, End) ->
+    {B, R1} = '$dlen'(R),
+    {V, _} = d_4(B,
+                 i_4(),
+                 '$depth'(D, 'google.protobuf.compiler.CodeGeneratorResponse'),
+                 O,
+                 none),
+    d_3(R1, A#{file := [V | map_get(file, A)]}, D, O, End);
 d_3(Bin, A, D, O, End) ->
     case '$dtag'(Bin) of
         {End, R} -> {f_3(A, O), R};
@@ -393,24 +501,68 @@ d_3(Bin, A, D, O, End) ->
     end.
 
 f_3(A0, _O) ->
-    A1 = case A0 of
-             #{file := L1} -> A0#{file := lists:reverse(L1)};
-             #{} -> A0#{file => []}
-         end,
+    A1 = A0#{file := '$rev'(map_get(file, A0))},
     '$fin_unk'(A1).
+
+i_4() -> #{}.
 
 d_4(<<>>, A, _D, O, none) -> {f_4(A, O), <<>>};
 d_4(<<>>, _A, _D, _O, _End) ->
     '$egroup'('google.protobuf.compiler.CodeGeneratorResponse.File');
+d_4(<<10, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_4(R1, A#{name => V}, D, O, End);
 d_4(<<10, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_4(R1, A#{name => V}, D, O, End);
+d_4(<<18, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_4(R1, A#{insertion_point => V}, D, O, End);
 d_4(<<18, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_4(R1, A#{insertion_point => V}, D, O, End);
+d_4(<<122, 0:1, L:7, V:L/binary, R1/binary>>, A, D, O, End) ->
+    d_4(R1, A#{content => V}, D, O, End);
 d_4(<<122, R/binary>>, A, D, O, End) ->
     {V, R1} = '$dlen'(R),
     d_4(R1, A#{content => V}, D, O, End);
+d_4(<<130, 1, 0:1, L:7, B:L/binary, R1/binary>>, A, D, O, End) ->
+    {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
+                                                     'google.protobuf.GeneratedCodeInfo',
+                                                     '$depth'(D,
+                                                              'google.protobuf.compiler.CodeGeneratorResponse.File'),
+                                                     O,
+                                                     none),
+    d_4(R1,
+        case A of
+            #{generated_code_info := Old} ->
+                A#{generated_code_info :=
+                       google_protobuf_descriptor_pb:'$merge'(Old,
+                                                              V,
+                                                              'google.protobuf.GeneratedCodeInfo')};
+            #{} -> A#{generated_code_info => V}
+        end,
+        D,
+        O,
+        End);
+d_4(<<130, 1, 1:1, L0:7, 0:1, L1:7, B:(L1 bsl 7 bor L0)/binary, R1/binary>>, A, D, O,
+    End) ->
+    {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
+                                                     'google.protobuf.GeneratedCodeInfo',
+                                                     '$depth'(D,
+                                                              'google.protobuf.compiler.CodeGeneratorResponse.File'),
+                                                     O,
+                                                     none),
+    d_4(R1,
+        case A of
+            #{generated_code_info := Old} ->
+                A#{generated_code_info :=
+                       google_protobuf_descriptor_pb:'$merge'(Old,
+                                                              V,
+                                                              'google.protobuf.GeneratedCodeInfo')};
+            #{} -> A#{generated_code_info => V}
+        end,
+        D,
+        O,
+        End);
 d_4(<<130, 1, R/binary>>, A, D, O, End) ->
     {B, R1} = '$dlen'(R),
     {V, _} = google_protobuf_descriptor_pb:'$decode'(B,
@@ -859,9 +1011,42 @@ from_json(Term, Name, Opts) ->
     #{deterministic => proplists:get_bool(deterministic, Opts)}.
 
 '$dv'(<<0:1, X:7, R/binary>>) -> {X, R};
-'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X1 bsl 7 bor X0, R};
+'$dv'(<<1:1, X0:7, 0:1, X1:7, R/binary>>) -> {X0 bor (X1 bsl 7), R};
 '$dv'(<<1:1, X0:7, 1:1, X1:7, 0:1, X2:7, R/binary>>) ->
-    {X2 bsl 14 bor (X1 bsl 7) bor X0, R};
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 0:1, X3:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 0:1, X4:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 0:1, X5:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35), R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 0:1, X6:7,
+        R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 0:1,
+        X7:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 0:1, X8:7, R/binary>>) ->
+    {X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+         (X6 bsl 42)
+         bor (X7 bsl 49)
+         bor (X8 bsl 56),
+     R};
+'$dv'(<<1:1, X0:7, 1:1, X1:7, 1:1, X2:7, 1:1, X3:7, 1:1, X4:7, 1:1, X5:7, 1:1, X6:7, 1:1,
+        X7:7, 1:1, X8:7, 0:1, X9:7, R/binary>>) ->
+    {(X0 bor (X1 bsl 7) bor (X2 bsl 14) bor (X3 bsl 21) bor (X4 bsl 28) bor (X5 bsl 35) bor
+          (X6 bsl 42)
+          bor (X7 bsl 49)
+          bor (X8 bsl 56)
+          bor (X9 bsl 63))
+         band 18446744073709551615,
+     R};
 '$dv'(B) -> '$dv'(B, 0, 0).
 
 '$dtag'(<<0:1, X:7, R/binary>>) -> {X, R};
@@ -918,6 +1103,10 @@ from_json(Term, Name, Opts) ->
 '$fin_unk'(#{'$unknown' := U} = A) ->
     A#{'$unknown' := iolist_to_binary(lists:reverse(U))};
 '$fin_unk'(A) -> A.
+
+'$rev'([]) -> [];
+'$rev'([_] = L) -> L;
+'$rev'(L) -> lists:reverse(L).
 
 '$depth'(0, Msg) -> erlang:error({protobuf_decode, max_depth, #{message => Msg}});
 '$depth'(D, _Msg) -> D - 1.
