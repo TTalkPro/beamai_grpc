@@ -1,11 +1,20 @@
 # Changelog
 
+[English](CHANGELOG.en.md) | 中文
+
 ## Unreleased
 
+- 修复（第二轮审查）：发送背压等 gun 缓冲时照常处理到来的消息（hedging 不再卡住）；ORCA 报告值按 float 位模式存
+  （极大值不再让调用 / subchannel 崩溃、极小值不丢），负 eps 按 0、非有限值忽略（不再让 channel 进程除零崩溃），
+  换配置不再叠出多条权重重算定时器，等就绪的调用在第一张带权重的选择表上也能得到回复；channelz 列表 / 分页按 id 排序
+  （原来可能漏项或重复）、socket 上的流按 END_STREAM 计成功 / 失败（A14）、channel 的 target 显示用户写的 target；
+  binary logging 客户端在调用结束时补记已收到未交出的消息、本地结束（cancel / deadline / forget）只记 CANCEL、
+  服务端 authority 带端口。
 - 客户端精确发送背压：gun 的 `stream_info` 给出 `local_buffer_size`（TTalkPro/gun 补丁）时，排队超过 `send_buffer`
   就让 `send` 等，流结束 / 断开 / deadline 时不再等；没有这个键的 gun 照旧只做邮箱同步。
-- 依赖：gun 改用 fork https://github.com/TTalkPro/gun 的 tag `2.8.0-patch`（HTTP/2 选项 `notify_goaway`），
-  cowlib 改用 master 分支（这个 gun 需要）；空闲连接上的 too_many_pings 现在也能发现。
+- 依赖：gun 改用 fork https://github.com/TTalkPro/gun 的 tag `2.8.0-patch`（HTTP/2 选项 `notify_goaway`、
+  `stream_info` 的 `local_buffer_size`），cowlib 改用 master 分支（这个 gun 需要）；空闲连接上的 too_many_pings 现在也能发现。
+  git 依赖解决之前不能发 hex。
 - ORCA（gRFC A51）：服务端选项 `orca => #{recorder, per_call, oob, min_report_interval}`，按服务端 / 按调用记录负载
   （`bgs_orca`），每个调用的报告放进 trailer `endpoint-load-metrics-bin`，OOB 服务 `xds.service.orca.v3.OpenRcaService`；
   客户端 `bgc_orca:load_report/1`。
@@ -59,7 +68,7 @@
 - 服务端 HTTP/2 防洪缺省值放宽（每秒 100000 帧、200 次 RST_STREAM、1000 次取消）：cowboy 的缺省值在每秒几千次 unary 时回 GOAWAY ENHANCE_YOUR_CALM。
 - 修复：服务的请求 / 响应类型是 import 进来的消息时编解码报 `unknown_message`（`bg_codec:pb_for/2`）。
 - `bg_frame` 选项 `flags`：拆帧带出压缩标志；服务端 `bgs_ctx:request_compressed/1`、`bgs_stream_ref:last_compressed/1`。
-- 客户端：gun 支持 `notify_goaway` 时自动用它发现 too_many_pings（含空闲连接）；gun 2.8.0 仍按被取消的流推断。补丁 `patches/gun-2.8.0-notify-goaway.patch` 只作参考。
+- 客户端：gun 支持 `notify_goaway` 时自动用它发现 too_many_pings（含空闲连接）；不支持的 gun 按被取消的流推断（补丁 `patches/gun-2.8.0-notify-goaway.patch`）。
 - 伞库骨架：beamai_protobuf、beamai_protoc、rebar3_beamai_grpc、beamai_grpc、beamai_grpc_server、beamai_grpc_client。
 - `scripts/fetch-refs.sh`：按固定 commit 拉取参考资料、google/rpc proto、protoc。
 - beamai_protobuf：wire 原语 `bpb_wire`、UTF-8 校验 `bpb_utf8`、未知字段工具 `bpb_unknown`（M1）。

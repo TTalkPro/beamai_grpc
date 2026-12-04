@@ -1,5 +1,7 @@
 # 从 grpcbox 迁移
 
+[English](grpcbox-migration.en.md) | 中文
+
 grpcbox（Apache-2.0）是 beamai_grpc 的参考实现之一。两者都把消息表示成 map，迁移主要是改配置、
 回调签名和流 API。下面按 grpcbox（master 8a8de03）的写法对照；完整的四种调用示例见
 [examples/route_guide](../examples/route_guide)（与 grpcbox 测试里的 route_guide 是同一个 proto）。
@@ -82,8 +84,8 @@ Children = [beamai_grpc_server:child_spec(route_guide, #{port => 8080, services 
 | `Mod:get_feature(Ctx, Req, #{channel => Name})` | `Mod:get_feature(Name, Req, #{timeout => Ms})` |
 | 返回 `{ok, Resp, #{headers, trailers}}` | 同形 |
 | 流：`grpcbox_client:send/2`、`close_send/1`、`recv_data/2`、`recv_trailers/1` | `bgc:send/2`、`bgc:close_send/1`、`bgc:recv/2`、`bgc:recv_all/2`、`bgc:trailers/1` |
-| `balancer => round_robin \| random \| hash \| direct` | `lb_policy => pick_first \| round_robin`，或 service config 的 `loadBalancingConfig`；自定义策略实现 `bgc_lb` |
-| 无 | 重试（gRFC A6）、keepalive（A8）、名字解析与定期刷新、channel 空闲 |
+| `balancer => round_robin \| random \| hash \| direct` | `lb_policy => pick_first \| round_robin \| weighted_round_robin`，或 service config 的 `loadBalancingConfig`；自定义策略实现 `bgc_lb` |
+| 无 | 重试与 hedging（gRFC A6）、keepalive（A8）、名字解析与定期刷新、DNS TXT 里的 service config（A2）、channel 空闲、精确的发送背压 |
 
 客户端没有缺省超时：不给 `timeout` / `deadline` 的调用会一直等（与 grpc-go 一致）。
 
@@ -92,4 +94,5 @@ Children = [beamai_grpc_server:child_spec(route_guide, #{port => 8080, services 
 - 服务端缺省不压缩响应（`compression => []`）；请求方向接受所有已注册算法。grpcbox 按配置压缩。
 - 服务端对 HTTP/2 帧速率的防洪上限比 cowboy 缺省值宽（见 `beamai_grpc_server` 的 moduledoc），
   高并发 unary 不会被 GOAWAY ENHANCE_YOUR_CALM 断开；需要更紧时用 `http2_opts` 覆盖。
-- 统计用 `telemetry` 事件（见 `bg_telemetry`），没有 grpcbox 的 `stats_handler` / OpenCensus 接口。
+- 统计用 `telemetry` 事件（见 `bg_telemetry`），没有 grpcbox 的 `stats_handler` / OpenCensus 接口；另有 binary logging（`binary_log`）
+  与 channelz（服务端选项 `channelz => true`）。
