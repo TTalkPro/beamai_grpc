@@ -161,8 +161,7 @@ channel 空闲、service config / 重试、透明重试在 M10。
 **与 §5 的出入**：
 
 - 发送背压：每交给 gun `send_buffer`（缺省 1 MiB）字节做一次 `gun:stream_info/2` 同步，只保证 gun 的邮箱
-  不无限堆积；对端不读时数据在 cow_http2_machine 里排队，没有上限。精确方案仍按 §5 留给 M11 评估
-  （候选：event_handler 统计 DATA 帧，或给 gun 提补丁暴露 local buffer size）。
+  不无限堆积；gun 给出 `local_buffer_size` 时还会等它降到 `send_buffer` 以下（§11）。
 - 本地结束的流（取消、deadline、本地出错）`gun:cancel` 后再与 gun 同步一次并 `gun:flush/1`，不在调用方
   邮箱里留残余消息；正常结束的流不需要。
 - `recv` 的 `{headers, Md}` 事件按 §5 保留；Trailers-Only 的响应没有这个事件（`headers/2` 返回 `{ok, []}`）。
@@ -267,8 +266,17 @@ channel 空闲、service config / 重试、透明重试在 M10。
 | gun 补丁：缓冲降到阈值以下时通知 owner | 最精确，但改动大（要在 gun_http2 的发送路径里加水位判断与消息），不建议。 |
 | 不改：保持近似 | 当前行为：调用方最多比对端多推 `send_buffer` 加 HTTP/2 窗口（缺省 64 KiB，连接级由对端决定）之外的、在 machine 队列里的数据。服务端不读时这部分会增长。 |
 
-决定：与 GOAWAY 通知（§10）同样处理——不 fork gun、不随仓库带修改过的 gun、不提上游 PR。保持近似方案；
-`stream_info` 的补丁思路记在这里，gun 以后提供本地缓冲信息时再接上（M12）。
+决定（原）：与 GOAWAY 通知同样等上游。**2026-12-04 改为在 fork TTalkPro/gun 里打补丁**
+（`patches/gun-stream-info-local-buffer-size.patch`，与 `notify_goaway` 同处）：
+
+- gun：`gun:stream_info/2` 对 HTTP/2 流多返回 `local_buffer_size`（`cow_http2_machine:get_stream_local_buffer_size/2`，
+  因流控排在 gun 里、还没写出 socket 的请求体字节数）；
+- `bgc_call`：每 `send_buffer` 字节的同步点上，`local_buffer_size` 超过 `send_buffer` 就等（退避重查 1～50 ms），
+  这条流 / 连接上出现结束消息（trailers、Trailers-Only、流错误、连接错误、连接进程 DOWN）或 deadline 到了就不再等，
+  把这些消息放回邮箱并立刻处理，之后的 `send` 直接报错。一条流在 gun 里最多积压约 2 × `send_buffer`；
+- 不给这个键的 gun 只做邮箱同步（原来的近似），不用探测；
+- 测试：`bgc_SUITE` 的 `send_backpressure`（handler 睡 1 s、扣着窗口，40 × 64 KiB 的发送等了约 1 s）、
+  `send_backpressure_deadline`（等的时候 deadline 到，之后的 send 报 deadline_exceeded）；gun 没有这个键时跳过。
 
 ## 12. M12：DNS TXT 里的 service config（gRFC A2，2026-12-04）
 

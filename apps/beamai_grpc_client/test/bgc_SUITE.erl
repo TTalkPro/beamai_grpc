@@ -33,7 +33,7 @@ groups() ->
                    unknown_channel, not_owner, bad_metadata]},
      {features, [], [deadline, deadline_before_start, cancel, compression_request, compression_response,
                      max_recv, max_send, interceptors, stream_interceptor_hooks, telemetry]},
-     {flow, [], [recv_backpressure, large_client_stream]},
+     {flow, [], [recv_backpressure, large_client_stream, send_backpressure, send_backpressure_deadline]},
      {connectivity, [], [channel_state, unavailable_no_server, wait_for_ready, wait_for_ready_deadline,
                          reconnect, connection_lost, pick_first_fallback, stop_channel, tls]},
      {dns, [], [dns_authority, dns_txt_disabled_by_default, dns_txt_config, dns_txt_updates]},
@@ -69,6 +69,7 @@ init_per_testcase(Case, Config) ->
                              binlog_unary, binlog_trailers_only, binlog_stream_cancel, binlog_filter,
                              binlog_bad_option, channelz_tree, channelz_lookup_errors,
                              orca_per_call, orca_oob_service, wrr_per_call, wrr_oob,
+                             send_backpressure, send_backpressure_deadline,
                              wrr_oob_unimplemented]) of
         true -> Config;   %% 自己起 channel / server
         false ->
@@ -385,6 +386,69 @@ large_client_stream(Config) ->
     [ok = bgc:send(S, #{n => 1, blob => Blob}) || _ <- lists:seq(1, 100)],
     ok = bgc:close_send(S),
     ?assertMatch({ok, [#{n := 100}], _}, bgc:recv_all(S, 30000)).
+
+%% 发送背压（gun 的 stream_info 给出 local_buffer_size 时）：服务端 handler 不读、扣着窗口，
+%% send 就停在那里等，而不是把数据都堆进 gun
+send_bp_setup(Case) ->
+    {ok, _} = beamai_grpc_server:start(Case, #{port => 0, services => ?SERVICES,
+                                               max_recv_window => 65536, max_pending => 65536}),
+    {ok, _} = beamai_grpc_client:start_channel(Case, {"localhost", beamai_grpc_server:port(Case)},
+                                               #{send_buffer => 65536}),
+    %% 探测 gun：stream_info 有没有 local_buffer_size（TTalkPro/gun 的补丁）
+    {ok, C} = gun:open("localhost", beamai_grpc_server:port(Case), #{protocols => [http2]}),
+    try
+        {ok, http2} = gun:await_up(C, 5000),
+        R = gun:headers(C, <<"POST">>, <<"/bgctest.Echo/ClientStream">>,
+                        [{<<"content-type">>, <<"application/grpc">>}, {<<"te">>, <<"trailers">>}]),
+        case gun:stream_info(C, R) of
+            {ok, #{local_buffer_size := _}} -> ok;
+            _ -> {skip, "gun stream_info has no local_buffer_size"}
+        end
+    after
+        gun:close(C)
+    end.
+
+send_backpressure(_Config) ->
+    case send_bp_setup(send_backpressure) of
+        ok -> send_backpressure_run();
+        Skip -> Skip
+    end.
+
+send_backpressure_run() ->
+    Case = send_backpressure,
+    {ok, S} = ?C:client_stream(Case),
+    ok = bgc:send(S, #{text => <<"noread:1000">>, n => 0}),
+    _ = wait_handler(),
+    Blob = binary:copy(<<"b">>, 64 * 1024),
+    T0 = erlang:monotonic_time(millisecond),
+    [ok = bgc:send(S, #{n => 1, blob => Blob}) || _ <- lists:seq(1, 40)],
+    Elapsed = erlang:monotonic_time(millisecond) - T0,
+    ct:pal("40 x 64 KiB sent in ~b ms while the handler slept 1000 ms", [Elapsed]),
+    %% 窗口 + 两倍 send_buffer 远小于 2.5 MiB：发送要等 handler 醒来
+    ?assert(Elapsed >= 600, Elapsed),
+    ok = bgc:close_send(S),
+    %% handler 把 noread 那条算作 1
+    ?assertMatch({ok, [#{n := 41}], _}, bgc:recv_all(S, 30000)).
+
+%% 等的时候 deadline 到了：不再等，之后的 send 直接报错
+send_backpressure_deadline(_Config) ->
+    case send_bp_setup(send_backpressure_deadline) of
+        ok -> send_backpressure_deadline_run();
+        Skip -> Skip
+    end.
+
+send_backpressure_deadline_run() ->
+    Case = send_backpressure_deadline,
+    {ok, S} = ?C:client_stream(Case, #{timeout => 500}),
+    ok = bgc:send(S, #{text => <<"noread:3000">>, n => 0}),
+    _ = wait_handler(),
+    Blob = binary:copy(<<"b">>, 64 * 1024),
+    T0 = erlang:monotonic_time(millisecond),
+    Rs = [bgc:send(S, #{n => 1, blob => Blob}) || _ <- lists:seq(1, 40)],
+    Elapsed = erlang:monotonic_time(millisecond) - T0,
+    ?assert(Elapsed < 2000, Elapsed),
+    ?assertMatch({error, #{status := deadline_exceeded}}, lists:last(Rs)),
+    ?assertMatch({error, #{status := deadline_exceeded}}, bgc:recv_all(S, 1000)).
 
 %%--------------------------------------------------------------------
 %% connectivity
