@@ -23,7 +23,7 @@ service config（designs/grpc-client.md §6；service_config.md、gRFC A2 / A6 �
 ```
 """.
 
--export([parse/1, method_config/3, empty/0]).
+-export([parse/1, method_config/3, empty/0, from_txt/2]).
 
 -export_type([t/0, method_config/0, retry_policy/0, hedging_policy/0]).
 
@@ -40,6 +40,71 @@ service config（designs/grpc-client.md §6；service_config.md、gRFC A2 / A6 �
 
 -spec empty() -> t().
 empty() -> #{lb => undefined, methods => #{}, throttling => undefined}.
+
+-doc """
+DNS TXT 记录 → 这个客户端的 service config（gRFC A2）。Records 是 `_grpc_config.<host>` 的全部 TXT 记录，
+每条是若干字符串（按顺序拼起来）。只看以 `grpc_config=` 开头的那条（有多条时整份不合法），后面是
+choice 的 JSON 数组：
+
+```json
+[{"clientLanguage": ["erlang"], "percentage": 50, "clientHostname": ["web-1"],
+  "serviceConfig": {...}}]
+```
+
+取第一个匹配的 choice：`clientLanguage` 缺省或包含 `erlang`（不分大小写），`percentage` 缺省或
+随机数（1–100）不大于它，`clientHostname` 缺省或包含 Hostname。choice 只能有这四个字段，
+`serviceConfig` 必填；任何一个 choice 不合法，整份不合法。
+
+返回 `{ok, t()}`；`none`：没有 `grpc_config=` 记录，或没有匹配的 choice；`{error, Reason}`：不合法。
+""".
+-spec from_txt([[string() | binary()]], string() | binary()) -> {ok, t()} | none | {error, term()}.
+from_txt(Records, Hostname) ->
+    Joined = [iolist_to_binary(R) || R <- Records],
+    case [Rest || <<"grpc_config=", Rest/binary>> <- Joined] of
+        [] -> none;
+        [Json] -> choices(Json, unicode:characters_to_binary(Hostname));
+        [_, _ | _] -> {error, multiple_grpc_config_records}
+    end.
+
+choices(Json, Host) ->
+    try json:decode(Json) of
+        Cs when is_list(Cs) ->
+            case lists:dropwhile(fun valid_choice/1, Cs) of
+                [] -> select(Cs, Host);
+                [Bad | _] -> {error, {bad_choice, Bad}}
+            end;
+        _ -> {error, choices_not_a_list}
+    catch
+        error:R -> {error, {bad_json, R}}
+    end.
+
+valid_choice(#{<<"serviceConfig">> := SC} = C) when is_map(SC) ->
+    maps:size(maps:without([<<"clientLanguage">>, <<"percentage">>, <<"clientHostname">>, <<"serviceConfig">>], C)) =:= 0
+        andalso strings(maps:get(<<"clientLanguage">>, C, []))
+        andalso strings(maps:get(<<"clientHostname">>, C, []))
+        andalso case maps:get(<<"percentage">>, C, 100) of
+                    P when is_integer(P), P >= 0, P =< 100 -> true;
+                    _ -> false
+                end;
+valid_choice(_) -> false.
+
+strings(L) -> is_list(L) andalso lists:all(fun is_binary/1, L).
+
+select([], _Host) -> none;
+select([C | Rest], Host) ->
+    Lang = case maps:find(<<"clientLanguage">>, C) of
+               error -> true;
+               {ok, Ls} -> lists:member(<<"erlang">>, [string:lowercase(L) || L <- Ls])
+           end,
+    Pct = rand:uniform(100) =< maps:get(<<"percentage">>, C, 100),
+    HostOk = case maps:find(<<"clientHostname">>, C) of
+                 error -> true;
+                 {ok, Hs} -> lists:member(Host, Hs)
+             end,
+    case Lang andalso Pct andalso HostOk of
+        true -> parse(maps:get(<<"serviceConfig">>, C));
+        false -> select(Rest, Host)
+    end.
 
 -doc "解析 JSON 文本或已解码的 map（键是二进制）。".
 -spec parse(binary() | map()) -> {ok, t()} | {error, term()}.

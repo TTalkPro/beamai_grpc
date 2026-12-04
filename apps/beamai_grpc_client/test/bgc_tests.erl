@@ -11,7 +11,10 @@ parse_target_test_() ->
      ?_assertEqual(D({"example.com", 443}), P("dns:example.com")),
      ?_assertEqual(D({{10, 0, 0, 1}, 8080}), P("10.0.0.1:8080")),
      ?_assertEqual(D({{0, 0, 0, 0, 0, 0, 0, 1}, 50051}), P("[::1]:50051")),
-     ?_assertEqual(error, P("dns://8.8.8.8/example.com:443")),
+     ?_assertEqual(D({"example.com", 443, [{{8, 8, 8, 8}, 53}]}), P("dns://8.8.8.8/example.com:443")),
+     ?_assertEqual(D({"example.com", 1, [{{8, 8, 4, 4}, 5353}]}), P("dns://8.8.4.4:5353/example.com:1")),
+     ?_assertEqual(error, P("dns://ns.example/example.com:443")),
+     ?_assertEqual(error, P("dns://8.8.8.8:0/example.com:443")),
      ?_assertEqual(S([{{1, 2, 3, 4}, 1}, {{1, 2, 3, 5}, 2}]), P("ipv4:1.2.3.4:1,1.2.3.5:2")),
      ?_assertEqual(S([{{0, 0, 0, 0, 0, 0, 0, 1}, 443}, {{0, 0, 0, 0, 0, 0, 0, 2}, 1}]), P("ipv6:[::1]:443,[::2]:1")),
      ?_assertEqual(S([{unix, <<"/tmp/s">>}]), P("unix:/tmp/s")),
@@ -142,3 +145,29 @@ backoff_test() ->
     ?assertEqual(1920, Hi),
     %% 重置
     ?assertMatch({_, 1000, _}, bgc_backoff:attempt(0, bgc_backoff:reset(Bn))).
+
+%% gRFC A2：TXT 记录里的 choice
+txt_service_config_test_() ->
+    F = fun(Records) -> bgc_service_config:from_txt(Records, "web-1") end,
+    T = fun(Cs) -> [["grpc_config=", json:encode(Cs)]] end,
+    SC = #{<<"loadBalancingConfig">> => [#{<<"round_robin">> => #{}}]},
+    RR = {ok, (bgc_service_config:empty())#{lb := {round_robin, #{}}}},
+    [?_assertEqual(none, F([])),
+     ?_assertEqual(none, F([["v=spf1 -all"]])),
+     ?_assertEqual(RR, F(T([#{<<"serviceConfig">> => SC}]))),
+     %% 一条记录拆成多个字符串
+     ?_assertEqual(RR, F([["grpc_config=[{\"service", "Config\": {\"loadBalancingConfig\": [{\"round_robin\": {}}]}}]"]])),
+     ?_assertEqual(RR, F(T([#{<<"clientLanguage">> => [<<"java">>], <<"serviceConfig">> => #{}},
+                            #{<<"clientLanguage">> => [<<"ERLANG">>], <<"serviceConfig">> => SC}]))),
+     ?_assertEqual(none, F(T([#{<<"clientLanguage">> => [<<"go">>], <<"serviceConfig">> => SC}]))),
+     ?_assertEqual(none, F(T([#{<<"percentage">> => 0, <<"serviceConfig">> => SC}]))),
+     ?_assertEqual(RR, F(T([#{<<"clientHostname">> => [<<"web-1">>], <<"serviceConfig">> => SC}]))),
+     ?_assertEqual(none, F(T([#{<<"clientHostname">> => [<<"web-2">>], <<"serviceConfig">> => SC}]))),
+     ?_assertMatch({error, {bad_choice, _}}, F(T([#{<<"serviceConfig">> => SC, <<"extra">> => 1}]))),
+     ?_assertMatch({error, {bad_choice, _}}, F(T([#{<<"percentage">> => 101, <<"serviceConfig">> => SC}]))),
+     ?_assertMatch({error, {bad_choice, _}}, F(T([#{<<"clientLanguage">> => [<<"go">>]}]))),
+     ?_assertMatch({error, {bad_json, _}}, F([["grpc_config=[{"]])),
+     ?_assertMatch({error, choices_not_a_list}, F([["grpc_config={}"]])),
+     ?_assertEqual({error, multiple_grpc_config_records}, F(T([]) ++ T([]))),
+     %% 选中的 serviceConfig 本身不合法
+     ?_assertMatch({error, _}, F(T([#{<<"serviceConfig">> => #{<<"retryThrottling">> => #{<<"maxTokens">> => 0}}}])))].

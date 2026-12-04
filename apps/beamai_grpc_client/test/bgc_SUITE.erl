@@ -23,7 +23,7 @@ service Echo {
 -define(SERVICES, #{<<"bgctest.Echo">> => #{module => bgc_test_impl, pb => bgctest_pb}}).
 
 all() ->
-    [{group, calls}, {group, errors}, {group, features}, {group, flow}, {group, connectivity}].
+    [{group, calls}, {group, errors}, {group, features}, {group, flow}, {group, connectivity}, {group, dns}].
 
 groups() ->
     [{calls, [], [unary, unary_metadata, json_codec, server_stream, server_stream_empty, client_stream,
@@ -34,7 +34,8 @@ groups() ->
                      max_recv, max_send, interceptors, stream_interceptor_hooks, telemetry]},
      {flow, [], [recv_backpressure, large_client_stream]},
      {connectivity, [], [channel_state, unavailable_no_server, wait_for_ready, wait_for_ready_deadline,
-                         reconnect, connection_lost, pick_first_fallback, stop_channel, tls]}].
+                         reconnect, connection_lost, pick_first_fallback, stop_channel, tls]},
+     {dns, [], [dns_authority, dns_txt_disabled_by_default, dns_txt_config, dns_txt_updates]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started([beamai_grpc_client, beamai_grpc_server]),
@@ -465,3 +466,97 @@ tls(_Config) ->
     {ok, _} = beamai_grpc_client:start_channel(tls, {"localhost", beamai_grpc_server:port(tls)},
                                                #{transport => tls, tls_opts => [{verify, verify_none}]}),
     ?assertMatch({ok, #{text := <<"t">>}, _}, ?C:unary(tls, #{text => <<"t">>})).
+
+%%--------------------------------------------------------------------
+%% dns：authority 指定 DNS 服务器；TXT 里的 service config（gRFC A2）。用 bgc_fake_dns。
+
+-define(SC_RR(Timeout), #{<<"loadBalancingConfig">> => [#{<<"round_robin">> => #{}}],
+                          <<"methodConfig">> => [#{<<"name">> => [#{<<"service">> => <<"bgctest.Echo">>}],
+                                                   <<"timeout">> => Timeout}]}).
+
+txt(Choices) -> [["grpc_config=", binary_to_list(iolist_to_binary(json:encode(Choices)))]].
+
+dns_target(Dns, Config) ->
+    lists:flatten(io_lib:format("dns://127.0.0.1:~b/svc.test:~b", [bgc_fake_dns:port(Dns), ?config(port, Config)])).
+
+dns_authority(Config) ->
+    {ok, Dns} = bgc_fake_dns:start(#{{"svc.test", a} => [{127, 0, 0, 1}]}),
+    try
+        {ok, _} = beamai_grpc_client:start_channel(dns_auth, dns_target(Dns, Config), #{}),
+        ?assertMatch({ok, #{text := <<"hi">>}, _}, ?C:unary(dns_auth, #{text => <<"hi">>}, #{timeout => 5000})),
+        ?assert(bgc_fake_dns:queries(Dns, a) >= 1),
+        ok = beamai_grpc_client:stop_channel(dns_auth),
+        %% authority 只能是 IP
+        ?assertEqual(error, bgc_resolver:parse_target("dns://ns.example/svc.test:1")),
+        ?assertMatch({ok, bgc_resolver_dns, {"svc.test", 1, [{{0, 0, 0, 0, 0, 0, 0, 1}, 5353}]}},
+                     bgc_resolver:parse_target("dns://[::1]:5353/svc.test:1"))
+    after
+        bgc_fake_dns:stop(Dns)
+    end.
+
+dns_txt_disabled_by_default(Config) ->
+    {ok, Dns} = bgc_fake_dns:start(#{{"svc.test", a} => [{127, 0, 0, 1}],
+                                     {"_grpc_config.svc.test", txt} => txt([#{<<"serviceConfig">> => ?SC_RR(<<"1s">>)}])}),
+    try
+        {ok, _} = beamai_grpc_client:start_channel(dns_off, dns_target(Dns, Config), #{}),
+        {ok, _, _} = ?C:unary(dns_off, #{}, #{timeout => 5000}),
+        ?assertEqual(0, bgc_fake_dns:queries(Dns, txt)),
+        {ok, #{service_config := SC}} = bgc_channel:config(dns_off),
+        ?assertEqual(bgc_service_config:empty(), SC),
+        ok = beamai_grpc_client:stop_channel(dns_off)
+    after
+        bgc_fake_dns:stop(Dns)
+    end.
+
+dns_txt_config(Config) ->
+    Choices = [#{<<"clientLanguage">> => [<<"go">>], <<"serviceConfig">> => #{}},
+               #{<<"clientLanguage">> => [<<"Erlang">>], <<"percentage">> => 100,
+                 <<"serviceConfig">> => ?SC_RR(<<"2s">>)}],
+    {ok, Dns} = bgc_fake_dns:start(#{{"svc.test", a} => [{127, 0, 0, 1}],
+                                     {"_grpc_config.svc.test", txt} => txt(Choices)}),
+    try
+        {ok, _} = beamai_grpc_client:start_channel(dns_txt, dns_target(Dns, Config), #{dns_service_config => true}),
+        ?assertMatch({ok, _, _}, ?C:unary(dns_txt, #{}, #{timeout => 5000})),
+        {ok, #{service_config := SC}} = bgc_channel:config(dns_txt),
+        ?assertMatch(#{lb := {round_robin, _}, methods := #{{<<"bgctest.Echo">>, '_'} := #{timeout := 2000}}}, SC),
+        ok = beamai_grpc_client:stop_channel(dns_txt)
+    after
+        bgc_fake_dns:stop(Dns)
+    end.
+
+%% 定期重新解析时：TXT 变了跟着换；TXT 不合法沿用当前；TXT 没了退回 service_config 选项给的缺省配置
+dns_txt_updates(Config) ->
+    A = #{{"svc.test", a} => [{127, 0, 0, 1}]},
+    {ok, Dns} = bgc_fake_dns:start(A#{{"_grpc_config.svc.test", txt} =>
+                                          txt([#{<<"serviceConfig">> => ?SC_RR(<<"2s">>)}])}),
+    Default = #{<<"methodConfig">> => [#{<<"name">> => [#{}], <<"timeout">> => <<"9s">>}]},
+    Timeout = fun() ->
+                      {ok, #{service_config := #{methods := Ms}}} = bgc_channel:config(dns_upd),
+                      [T || #{timeout := T} <- maps:values(Ms)]
+              end,
+    Wait = fun W(Want, 0) -> ?assertEqual(Want, Timeout());
+               W(Want, N) -> case Timeout() of Want -> ok; _ -> timer:sleep(50), W(Want, N - 1) end
+           end,
+    try
+        {ok, _} = beamai_grpc_client:start_channel(dns_upd, dns_target(Dns, Config),
+                                                   #{dns_service_config => true, service_config => Default,
+                                                     resolve_interval => 100, min_resolve_interval => 0}),
+        {ok, _, _} = ?C:unary(dns_upd, #{}, #{timeout => 5000}),
+        Wait([2000], 40),
+        ok = bgc_fake_dns:set(Dns, A#{{"_grpc_config.svc.test", txt} =>
+                                          txt([#{<<"serviceConfig">> => ?SC_RR(<<"3s">>)}])}),
+        Wait([3000], 40),
+        ok = bgc_fake_dns:set(Dns, A#{{"_grpc_config.svc.test", txt} => [["grpc_config=[{\"bogus\": 1}]"]]}),
+        N = bgc_fake_dns:queries(Dns, txt),
+        WaitQ = fun WQ(0) -> ct:fail(no_requery); WQ(K) -> case bgc_fake_dns:queries(Dns, txt) > N + 1 of
+                                                              true -> ok; false -> timer:sleep(50), WQ(K - 1) end end,
+        WaitQ(40),
+        ?assertEqual([3000], Timeout()),
+        ok = bgc_fake_dns:set(Dns, A),
+        Wait([9000], 40),
+        %% 换配置不影响调用
+        ?assertMatch({ok, _, _}, ?C:unary(dns_upd, #{}, #{timeout => 5000})),
+        ok = beamai_grpc_client:stop_channel(dns_upd)
+    after
+        bgc_fake_dns:stop(Dns)
+    end.

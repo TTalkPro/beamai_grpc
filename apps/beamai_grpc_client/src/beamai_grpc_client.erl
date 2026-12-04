@@ -7,7 +7,7 @@ gRPC 客户端的 channel 管理（designs/grpc-client.md）。调用走 `bgc`�
 {ok, Resp, _} = helloworld_greeter_client:say_hello(greeter, #{name => <<"x">>}, #{timeout => 1000}).
 ```
 
-Target 写法见 `bgc_resolver`（`dns:///`、`ipv4:`、`ipv6:`、`unix:`、`unix-abstract:`、`host:port`、
+Target 写法见 `bgc_resolver`（`dns:///`、`dns://DNS服务器IP[:端口]/`、`ipv4:`、`ipv6:`、`unix:`、`unix-abstract:`、`host:port`、
 `{Host, Port}`、`[{Host, Port}]`；可登记自定义 scheme）。
 
 选项（都可选）：
@@ -16,7 +16,8 @@ Target 写法见 `bgc_resolver`（`dns:///`、`ipv4:`、`ipv6:`、`unix:`、`uni
 |---|---|---|
 | `transport` / `tls_opts` | `tcp` / `[]` | `tcp` 是 h2c（prior knowledge）；`tls` 走 ALPN h2 |
 | `lb_policy` | `pick_first` | 或 `round_robin`、自定义 `bgc_lb` 模块；service config 的 `loadBalancingConfig` 优先 |
-| `service_config` | — | JSON 文本或已解码的 map，见 `bgc_service_config`；不合法时 `start_channel` 失败 |
+| `service_config` | — | JSON 文本或已解码的 map，见 `bgc_service_config`；不合法时 `start_channel` 失败。解析器给了配置时以解析器的为准，这里的是缺省配置 |
+| `dns_service_config` | `false` | dns target 每次解析另查 `_grpc_config.<host>` 的 TXT 记录取 service config（gRFC A2，`bgc_resolver_dns`） |
 | `compression` | `identity` | 请求压缩算法 |
 | `max_recv_message_size` / `max_send_message_size` | 4 MiB / `infinity` | 超过时 `resource_exhausted`；method config 可以再收紧 |
 | `unary_interceptors` / `stream_interceptors` | `[]` | 第一个在最外层 |

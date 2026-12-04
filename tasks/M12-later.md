@@ -20,7 +20,9 @@
 - ☑ hedging（A6 的另一半）：`hedgingPolicy`（`maxAttempts` / `hedgingDelay` / `nonFatalStatusCodes`，
   与 retryPolicy 互斥）；并行发多次尝试，任一拿到响应头即提交并取消其余；非致命失败只结束该尝试；
   `retryThrottling` 的令牌不足时不再发新 hedge。
-- ☐ service config 从 DNS TXT 获取（A2）。
+- ☑ service config 从 DNS TXT 获取（A2）：channel 选项 `dns_service_config`（缺省关），每次解析另查
+  `_grpc_config.<host>`，按 choice 选出配置；dns target 支持 authority（指定 DNS 服务器）。见
+  designs/grpc-client.md §12。
 - ☐ binary logging、channelz、ORCA。
 - ☑ protoc 插件模式（`protoc-gen-beamai`，读 CodeGeneratorRequest）：protoc 已解析并链接的
   `FileDescriptorProto` 直接作 IR 生成；支持模块名、oneof、JSON、未知字段与 gRPC 桩参数。

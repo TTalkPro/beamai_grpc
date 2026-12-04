@@ -105,13 +105,7 @@ call_config(Opts) ->
                      undefined -> beamai_grpc:user_agent();
                      P -> iolist_to_binary([P, " ", beamai_grpc:user_agent()])
                  end,
-            Throttle = case maps:get(throttling, SC) of
-                           undefined -> undefined;
-                           #{max_tokens := Max} = T ->
-                               A = atomics:new(1, [{signed, true}]),
-                               atomics:put(A, 1, Max * 1000),
-                               T#{tokens => A}
-                       end,
+            Throttle = throttle(maps:get(throttling, SC), undefined),
             {ok, #{compression => maps:get(compression, Opts, identity),
                    max_recv => maps:get(max_recv_message_size, Opts, bg_frame:default_max_recv()),
                    max_send => maps:get(max_send_message_size, Opts, infinity),
@@ -132,6 +126,18 @@ call_config(Opts) ->
 service_config(#{service_config := SC}) -> bgc_service_config:parse(SC);
 service_config(_) -> {ok, bgc_service_config:empty()}.
 
+%% 参数没变时沿用原来的令牌桶（换 service config 不重置令牌）
+throttle(undefined, _Old) -> undefined;
+throttle(T, #{tokens := _} = Old) when map_size(T) + 1 =:= map_size(Old) ->
+    case maps:without([tokens], Old) =:= T of
+        true -> Old;
+        false -> throttle(T, undefined)
+    end;
+throttle(#{max_tokens := Max} = T, _Old) ->
+    A = atomics:new(1, [{signed, true}]),
+    atomics:put(A, 1, Max * 1000),
+    T#{tokens => A}.
+
 %%--------------------------------------------------------------------
 
 init({Name, {Mod, Target}, Opts, Parent}) ->
@@ -143,6 +149,7 @@ init({Name, {Mod, Target}, Opts, Parent}) ->
           resolve_timer => undefined, resolve_backoff => bgc_backoff:new(maps:get(backoff, Opts, #{})),
           subs => [], sub_state => #{}, sub_info => #{},
           lb => LbMod, lb_cfg => LbCfg, lb_st => LbMod:init(LbCfg),
+          default_sc => maps:get(service_config, Cfg),
           state => idle, waiters => #{}, last_error => undefined, config => Cfg,
           picker => {{}, atomics:new(1, [])},
           idle_timeout => maps:get(idle_timeout, Opts, 1800000), idle_seen => {0, now_ms()}},
@@ -255,8 +262,9 @@ start_resolve(#{resolver := Mod, target := T, opts := Opts} = S) ->
     Pid = spawn_link(fun() -> Self ! {resolved, Ref, bgc_resolver:resolve(Mod, T, Opts)} end),
     S#{resolving := {Pid, Ref}}.
 
-on_resolved({ok, Addrs}, S0) ->
-    S = S0#{resolve_error := undefined, resolve_backoff := bgc_backoff:reset(maps:get(resolve_backoff, S0))},
+on_resolved({ok, Addrs, Extra}, S0) ->
+    S = apply_service_config(Extra, S0#{resolve_error := undefined,
+                                        resolve_backoff := bgc_backoff:reset(maps:get(resolve_backoff, S0))}),
     Wanted = maps:size(maps:get(waiters, S)) > 0 orelse maps:get(state, S) =/= idle,
     S1 = lb_update(set_addresses(Addrs, S)),
     S2 = schedule_refresh(S1),
@@ -272,6 +280,24 @@ on_resolved({error, R}, #{addrs := undefined, resolve_backoff := B0} = S) ->
 on_resolved({error, _R}, S) ->
     %% 已有地址：沿用旧的
     schedule_refresh(S).
+
+%% 解析器给的 service config（gRFC A2）：合法的用它；`none` 退回缺省配置（`service_config` 选项）；
+%% 不合法的沿用当前配置。换了负载均衡策略时重建 LB 状态，随后的 lb_update 按现有 subchannel 重来。
+apply_service_config(#{service_config := {ok, SC}}, S) -> switch_service_config(SC, S);
+apply_service_config(#{service_config := none}, #{default_sc := SC} = S) -> switch_service_config(SC, S);
+apply_service_config(#{service_config := {error, R}}, #{name := Name} = S) ->
+    logger:warning("beamai_grpc_client: channel ~0p ignores invalid service config from resolver: ~0p", [Name, R]),
+    S;
+apply_service_config(_, S) -> S.
+
+switch_service_config(SC, #{config := #{service_config := SC}} = S) -> S;
+switch_service_config(SC, #{config := Cfg, opts := Opts, lb := Lb, lb_cfg := LbCfg} = S) ->
+    Cfg1 = Cfg#{service_config := SC, throttle := throttle(maps:get(throttling, SC), maps:get(throttle, Cfg))},
+    S1 = S#{config := Cfg1},
+    case lb_policy(SC, Opts) of
+        {Lb, LbCfg} -> publish(S1);
+        {Lb1, LbCfg1} -> publish(S1#{lb := Lb1, lb_cfg := LbCfg1, lb_st := Lb1:init(LbCfg1)})
+    end.
 
 %% 重新解析（动态解析器才做），受最小间隔限制
 resolve_now(#{resolver := Mod} = S) ->

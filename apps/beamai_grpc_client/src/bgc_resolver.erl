@@ -4,8 +4,8 @@
 
 target 写法：
 
-- `dns:///host:port`、`dns://authority/host:port`，或不带 scheme 的 `host:port`（缺省 scheme 是 dns，
-  端口缺省 443）；
+- `dns:///host:port`、`dns://authority/host:port`（authority 是 DNS 服务器的 IP[:端口]），或不带 scheme 的
+  `host:port`（缺省 scheme 是 dns，端口缺省 443）；
 - `ipv4:1.2.3.4:50051,1.2.3.5:50051`、`ipv6:[::1]:50051,[::2]:50051`；
 - `unix:/path`、`unix:relative`、`unix:///abs/path`、`unix-abstract:name`；
 - 直接给地址：`{Host, Port}` 或 `[{Host, Port}]`。
@@ -14,7 +14,10 @@ target 写法：
 `register/2` 登记自定义 scheme（覆盖不了内置的）。
 
 - `parse(Rest)`：scheme 后面的部分 → 解析器自己的 target；
-- `resolve(Target, Opts)`：→ `{ok, [address()]}`（可以阻塞，channel 在单独的进程里调）；
+- `resolve(Target, Opts)`：→ `{ok, [address()]}` 或 `{ok, [address()], Extra}`（可以阻塞，channel 在单独的
+  进程里调）。Extra 目前只有 `service_config`：`{ok, bgc_service_config:t()}`（解析器给了合法的配置）、
+  `none`（查了，没有配置，channel 改用 `service_config` 选项给的缺省配置）、`{error, Reason}`（配置不合法，
+  channel 沿用当前配置）；不带这个键表示解析器不提供 service config（gRFC A2）；
 - `dynamic()`：结果会不会变（`false` 时 channel 不做重新解析）。
 
 地址：`{Host, Port}`（Host 是 IP 元组或主机名）或 `{unix, Path}`（抽象地址 Path 以 `<<0>>` 开头）。
@@ -23,10 +26,11 @@ target 写法：
 -export([parse_target/1, register/2, unregister/1, resolve/3]).
 
 -type address() :: {inet:ip_address() | inet:hostname() | binary(), inet:port_number()} | {unix, binary()}.
--export_type([address/0]).
+-type extra() :: #{service_config => {ok, bgc_service_config:t()} | none | {error, term()}}.
+-export_type([address/0, extra/0]).
 
 -callback parse(string()) -> {ok, term()} | error.
--callback resolve(term(), map()) -> {ok, [address()]} | {error, term()}.
+-callback resolve(term(), map()) -> {ok, [address()]} | {ok, [address()], extra()} | {error, term()}.
 -callback dynamic() -> boolean().
 
 -define(KEY, {?MODULE, schemes}).
@@ -68,10 +72,13 @@ parse_target(_) -> error.
 with(Mod, {ok, T}) -> {ok, Mod, T};
 with(_, error) -> error.
 
--doc "解析一次。".
--spec resolve(module(), term(), map()) -> {ok, [address()]} | {error, term()}.
+-doc "解析一次（结果统一成三元组）。".
+-spec resolve(module(), term(), map()) -> {ok, [address()], extra()} | {error, term()}.
 resolve(Mod, Target, Opts) ->
-    try Mod:resolve(Target, Opts)
+    try Mod:resolve(Target, Opts) of
+        {ok, As} -> {ok, As, #{}};
+        {ok, As, Extra} when is_map(Extra) -> {ok, As, Extra};
+        {error, _} = E -> E
     catch C:R -> {error, {C, R}}
     end.
 

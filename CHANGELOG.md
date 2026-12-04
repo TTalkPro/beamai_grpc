@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 客户端：DNS TXT 里的 service config（gRFC A2），channel 选项 `dns_service_config`（缺省关）；dns target 支持
+  authority（`dns://10.0.0.53/host:port`，直接问指定的 DNS 服务器）；解析器 behaviour 可返回 service config。
 - 修复（审查）：grpc-web text 模式丢尾 / 消息延后一帧、拒绝响应缺 CORS 头、不合法 base64 崩溃；
   `max_connection_age_grace => infinity` 实际约 31 s、连接年龄进程在监听重启后失效；hedging 流式调用挂住、
   退避中 deadline 到期崩溃（retryPolicy 也受影响）、`nonFatalStatusCodes: []` 被拒、不理 pushback；

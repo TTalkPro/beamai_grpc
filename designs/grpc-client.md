@@ -57,7 +57,7 @@ subchannel 状态：`idle → connecting → ready → transient_failure → idl
 beamai_grpc_client:start_channel(Name, Target, #{
     transport => tcp | tls, tls_opts => [...],
     lb_policy => pick_first | round_robin,
-    service_config => Map | JsonBinary,        % 也可以从 dns TXT 获取（A2，后续）
+    service_config => Map | JsonBinary,        % 缺省配置；dns_service_config => true 时以 TXT 记录为准（A2，§12）
     compression => <<"gzip">> | undefined,
     max_recv_message_size, max_send_message_size,
     keepalive => #{time, timeout, permit_without_calls},
@@ -209,7 +209,7 @@ channel 空闲、service config / 重试、透明重试在 M10。
 - 名字解析不是单独的进程：channel 在第一次有调用时用一个临时进程做解析（dns 可能阻塞），结果发回
   channel。重新解析的触发：用着的连接断了、对外进入 transient_failure；dns 受最小间隔（30 s）限制，
   另有定期刷新（30 min）；解析失败且还没有地址时按退避重试（已排的更早的定时器不会被推迟）。
-  dns TXT 里的 service config（A2）不做，service config 只来自 channel 选项。
+  dns TXT 里的 service config（A2）当时不做，M12 补上（§12）。
 - 地址：`{Host, Port}` 或 `{unix, Path}`（gun 的 `open_unix/2`；抽象地址以 NUL 开头）。
 - 对外状态由策略模块给出（`bgc_lb:state/2`），pick_first 按 A62 有粘性 transient_failure，不是 §2
   写的简单聚合；round_robin 是简单聚合。
@@ -266,3 +266,26 @@ channel 空闲、service config / 重试、透明重试在 M10。
 
 决定：与 GOAWAY 通知（§10）同样处理——不 fork gun、不随仓库带修改过的 gun、不提上游 PR。保持近似方案；
 `stream_info` 的补丁思路记在这里，gun 以后提供本地缓冲信息时再接上（M12）。
+
+## 12. M12：DNS TXT 里的 service config（gRFC A2，2026-12-04）
+
+- 开关：channel 选项 `dns_service_config`，缺省 `false`（与 grpc-java 一致；打开后每次解析多一次 DNS 查询）。
+  只对 dns target 有效。
+- 查询：每次解析（首次、重新解析、定期刷新）另查 `_grpc_config.<host>` 的 TXT 记录。一条记录的多个字符串按顺序
+  拼起来；只看以 `grpc_config=` 开头的记录，有多条时整份不合法。值是 choice 的 JSON 数组，取第一个匹配的：
+  `clientLanguage` 缺省或包含 `erlang`（不分大小写）、`percentage` 缺省或随机数（1–100）不大于它、
+  `clientHostname` 缺省或包含 `inet:gethostname/0`。choice 只能有这四个字段，`serviceConfig` 必填，任一 choice
+  不合法则整份不合法（`bgc_service_config:from_txt/2`）。
+- 生效（`bgc_channel`）：解析器给了合法配置就换上；查不到记录、没有匹配的 choice（或查询失败）退回
+  `service_config` 选项给的缺省配置；不合法的记一条 warning、沿用当前配置。换配置时调用配置（method config、
+  重试 / hedging、限流）随 `persistent_term` 一起发布，限流参数没变时沿用原来的令牌桶；负载均衡策略变了就
+  重建 LB 状态，现有 subchannel 交给新策略。round_robin 换成 pick_first 时多余的连接不主动断开，等它们断开
+  或 channel 空闲时清掉。
+- 解析器 behaviour 的 `resolve/2` 可以返回 `{ok, Addrs, #{service_config => ...}}`（`bgc_resolver`），自定义
+  解析器也能提供 service config。
+- 顺带：dns target 支持 authority（`dns://10.0.0.53/host:port`、`dns://[::1]:5353/host:port`），直接问这个 DNS
+  服务器（`inet_res`，A / AAAA / TXT），不读 /etc/hosts；authority 只能是 IP 字面量。
+- 与规范的出入：A2 要求查询失败时沿用上一次的配置，这里查询失败与“没有记录”不区分（`inet_res:lookup/4` 不给
+  错误原因），都退回缺省配置。
+- 验收：`bgc_SUITE` 的 `dns` 组 4 例（用 `bgc_fake_dns`：authority 解析、缺省不查 TXT、TXT 选中 choice、
+  定期刷新时 TXT 变化 / 不合法 / 消失）；`bgc_tests` 16 例覆盖 choice 选择与校验。
