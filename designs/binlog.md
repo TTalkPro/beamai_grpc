@@ -35,7 +35,7 @@ binary_log => #{filter => "Foo/*,Bar/Baz{h:256;m:1024},-Foo/Secret", sink => Sin
 | SERVER_HEADER | 发响应头时 | 收到响应头时；带 `peer` |
 | SERVER_MESSAGE | 每条响应消息（压缩前） | 每条收到的消息（解压后） |
 | SERVER_TRAILER | 调用结束（Trailers-Only 时只有这一条） | 调用结束；Trailers-Only 时带 `peer` |
-| CANCEL | 客户端 RST_STREAM / 连接断开 | 调用方 `cancel` |
+| CANCEL | 客户端 RST_STREAM / 连接断开 | 本地结束：调用方 `cancel`、deadline 到期、`forget` 放弃 |
 
 - metadata 只记用户 metadata：传输层的头（伪头、`content-type`、`te`、`grpc-encoding` 等）和 `grpc-` 开头的
   键不记，`grpc-trace-bin` 例外。`-bin` 的值记原始字节。
@@ -61,7 +61,9 @@ binary_log => #{filter => "Foo/*,Bar/Baz{h:256;m:1024},-Foo/Secret", sink => Sin
   `terminate`（CANCEL）记录。
 - 客户端：`bgc_call` 把调用状态放在调用方进程字典里（`{bgc_binlog, Id}`，所有 API 都在 owner 进程里执行），
   对端地址只在记录时用 `gun:info/1` 查。在开调用、`send`、`close_send`、提交的那次尝试收到响应头、
-  `recv` 交出消息、调用结束、`cancel` 时记录。调用方 `cancel` 只记 CANCEL，不再记 trailer；deadline 到期等本地产生的状态
-  照常记 SERVER_TRAILER。
+  `recv` 交出消息、调用结束、`cancel` 时记录；调用结束时还没交给调用方的消息先记上再记 trailer。本地结束的调用
+  （`cancel`、deadline 到期、`forget`）只记 CANCEL，不记服务端没发过的 trailer（与 grpc-go 一致）；其他本地错误
+  （解码失败等）照常记 SERVER_TRAILER。重试时，被丢弃的 Trailers-Only 尝试的 peer 不带到最终的 trailer 上。
+- 服务端的 authority 取 cowboy 拆开的 host / port 拼回 `host:port`，与客户端一致。
 - 测试：`bg_binlog_tests`（过滤器、优先级、截断、条目内容、文件 sink）、`bgc_SUITE` 的 `binlog` 组（本仓服务端与客户端
   同时记录，两边条目对照；Trailers-Only、取消、排除、选项错误）。

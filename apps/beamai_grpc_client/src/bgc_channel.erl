@@ -27,7 +27,7 @@ channel 进程（designs/grpc-client.md §2、§3）：名字解析、每个地�
 -behaviour(gen_server).
 
 -export([start_link/4, pick/3, pick/4, state/1, lookup/1, config/1, call_config/1]).
--export([schedule/1]).
+-export([schedule/1, target_name/3]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -type address() :: bgc_resolver:address().
@@ -171,7 +171,7 @@ init({Name, {Mod, Target}, Opts, Parent}) ->
           idle_timeout => maps:get(idle_timeout, Opts, 1800000), idle_seen => {0, now_ms()}},
     Calls = maps:get(calls, Cfg),
     Self = self(),
-    TargetName = target_name(Mod, Target),
+    TargetName = target_name(maps:get('$target', Opts, undefined), Mod, Target),
     CzId = bg_channelz:register(channel, 0, io_lib:format("~0tp", [Name]),
                                 fun() -> (bg_channelz:call_data(Calls))#{state => bg_channelz:state(state(Name)),
                                                                           target => TargetName} end,
@@ -180,8 +180,34 @@ init({Name, {Mod, Target}, Opts, Parent}) ->
     publish(S#{cz_id => CzId}),
     {ok, S#{cz_id => CzId}, {continue, start}}.
 
-target_name(Mod, Target) ->
-    unicode:characters_to_binary(io_lib:format("~0tp", [{Mod, Target}])).
+-doc false.
+%% channelz 的 ChannelData.target：用户给的 target 写成字符串（"dns:///h:443"、"h:p"、"h1:p1,h2:p2"）
+target_name(T, _Mod, _Parsed) when is_binary(T) -> T;
+target_name([C | _] = T, Mod, Parsed) when is_integer(C) ->
+    case unicode:characters_to_binary(T) of
+        B when is_binary(B) -> B;
+        _ -> target_name(undefined, Mod, Parsed)
+    end;
+target_name({_, P} = HP, Mod, Parsed) when is_integer(P) ->
+    case host_port(HP) of
+        error -> target_name(undefined, Mod, Parsed);
+        B -> B
+    end;
+target_name([_ | _] = L, Mod, Parsed) ->
+    case lists:member(error, [host_port(HP) || HP <- L]) of
+        true -> target_name(undefined, Mod, Parsed);
+        false -> iolist_to_binary(lists:join(",", [host_port(HP) || HP <- L]))
+    end;
+target_name(_, Mod, Parsed) ->
+    unicode:characters_to_binary(io_lib:format("~0tp", [{Mod, Parsed}])).
+
+host_port({H, P}) when is_integer(P) ->
+    Host = if tuple_size(H) =:= 8 -> ["[", inet:ntoa(H), "]"];
+              is_tuple(H) -> inet:ntoa(H);
+              true -> H
+           end,
+    try iolist_to_binary([Host, ":", integer_to_binary(P)]) catch _:_ -> error end;
+host_port(_) -> error.
 
 
 lb_policy(#{lb := {Policy, Cfg}}, _Opts) -> {bgc_lb:module(Policy), Cfg};

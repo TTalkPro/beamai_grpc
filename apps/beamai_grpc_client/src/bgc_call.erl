@@ -412,7 +412,7 @@ cancel(S) ->
     case get_st(S) of
         #{result := undefined} = St ->
             %% 调用方主动取消只记 CANCEL，不再记 trailer
-            _ = bg_binlog:cancel(erase(?BL_KEY(maps:get(id, S)))),
+            bl_cancel(S),
             abort(S, St, #{status => cancelled, message => <<"cancelled by client">>});
         _ ->
             ok
@@ -595,7 +595,7 @@ end_attempt(Ref, #{atts := Atts} = St, How) ->
         A ->
             _ = is_reference(maps:get(mref, A)) andalso demonitor(maps:get(mref, A), [flush]),
             counters:sub(maps:get(sub_counter, A), 1, 1),
-            cz_attempt_ended(maps:get(sub_counter, A), maps:get(ok, A, false)),
+            cz_attempt_ended(maps:get(sub_counter, A), maps:get(ok, A, false), maps:get(eos, A, false)),
             case How of
                 cancel ->
                     _ = (catch gun:cancel(maps:get(conn, A), Ref)),
@@ -652,15 +652,16 @@ wait1(#{id := Id} = S, #{tref := T, atts := Atts} = St, Until) ->
     receive
         {gun_inform, _C, R, _, _} when is_map_key(R, Atts) -> St;
         {gun_response, _C, R, IsFin, Status, Hs} when is_map_key(R, Atts) ->
-            on_response(S, St, R, IsFin, Status, Hs);
+            on_response(S, eos(St, R, IsFin), R, IsFin, Status, Hs);
         {gun_data, _C, R, IsFin, Data} when is_map_key(R, Atts) ->
-            on_data(S, St, R, IsFin, Data);
+            on_data(S, eos(St, R, IsFin), R, IsFin, Data);
         {gun_trailers, _C, R, Hs} when is_map_key(R, Atts) ->
-            on_trailers(S, St, R, Hs);
+            on_trailers(S, eos(St, R, fin), R, Hs);
         {gun_error, _C, R, Reason} when is_map_key(R, Atts) ->
             on_stream_error(S, St, R, Reason);
         {timeout, _, {bgc_hedge, Id}} -> on_hedge(S, St);
         {timeout, T, {bgc_deadline, Id}} ->
+            bl_cancel(S),
             abort(S, St#{tref := undefined}, #{status => deadline_exceeded, message => <<"deadline exceeded">>});
         {'DOWN', M, process, C, Reason} when is_map_key(M, MRefs) ->
             on_down(S, St, M, C, Reason)
@@ -846,6 +847,8 @@ attempt_failed(S, St0, Ref, #{status := Status} = E, Pushback, How) ->
                 _ ->
                     case retry_delay(Status, Pushback, St1) of
                         {retry, Delay, St2} ->
+                            %% 这次 Trailers-Only 的 peer 不属于最终结果
+                            _ = erase(?BL_PEER(maps:get(id, S))),
                             retry_after(S, St2#{policy_attempts => maps:get(policy_attempts, St2) + 1}, Delay);
                         no ->
                             finish(S, St1, {error, E})
@@ -1115,8 +1118,14 @@ cz_attempt_started(C, Replayed) ->
     _ = Replayed > 0 andalso cz_sent(C, Replayed) =:= ok,
     ok.
 
-cz_attempt_ended(C, true) -> counters:add(C, 3, 1), counters:add(C, 7, 1);
-cz_attempt_ended(C, false) -> counters:add(C, 4, 1), counters:add(C, 8, 1).
+%% 调用（3/4）按 gRPC 状态算；socket 上的流（7/8）按 A14 的定义：收到了 END_STREAM 就算成功
+cz_attempt_ended(C, Ok, Eos) ->
+    counters:add(C, case Ok of true -> 3; false -> 4 end, 1),
+    counters:add(C, case Eos of true -> 7; false -> 8 end, 1).
+
+%% 记下这次尝试收到了 END_STREAM（channelz）
+eos(St, Ref, fin) -> set_att(St, Ref, eos, true);
+eos(St, _Ref, nofin) -> St.
 
 cz_sent(C, N) ->
     counters:add(C, 9, N),
@@ -1174,6 +1183,12 @@ bl_start(#{id := Id, method := #{path := Path}, ctx := #{metadata := Md, deadlin
             ok
     end.
 
+%% 本地结束的调用（取消、deadline、放弃）：只记 CANCEL，不记服务端没发过的 trailer（与 grpc-go 一致）
+bl_cancel(#{id := Id}) ->
+    _ = bg_binlog:cancel(erase(?BL_KEY(Id))),
+    _ = erase(?BL_PEER(Id)),
+    ok.
+
 %% 已收到、还没交给调用方的消息先记上（交出时 BL_KEY 已经没了），再记 trailer
 bl_trailer(#{id := Id}, St, Result) ->
     case erase(?BL_KEY(Id)) of
@@ -1219,7 +1234,9 @@ authority(Conn) ->
 
 forget(#{id := Id} = S) ->
     case get_st(S) of
-        #{result := undefined} = St -> abort(S, St, #{status => cancelled, message => <<"call abandoned">>});
+        #{result := undefined} = St ->
+            bl_cancel(S),
+            abort(S, St, #{status => cancelled, message => <<"call abandoned">>});
         _ -> ok
     end,
     erase(?KEY(Id)),

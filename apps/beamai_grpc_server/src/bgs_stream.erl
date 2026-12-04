@@ -309,9 +309,9 @@ cz_sent(#{cz_sock := C}) ->
     counters:add(C, 4, 1),
     counters:put(C, 7, bg_channelz:now_ns()).
 
-cz_ended(Ok, #{cz_calls := Calls, cz_sock := C}) ->
-    bg_channelz:call_ended(Calls, Ok),
-    counters:add(C, case Ok of true -> 2; false -> 3 end, 1).
+cz_ended(CallOk, StreamOk, #{cz_calls := Calls, cz_sock := C}) ->
+    bg_channelz:call_ended(Calls, CallOk),
+    counters:add(C, case StreamOk of true -> 2; false -> 3 end, 1).
 
 %% binary logging：请求消息与半关闭
 log_msgs(_Msgs, _IsFin, #{binlog := undefined} = St) -> St;
@@ -448,7 +448,8 @@ finish(E0, #{headers_sent := Sent, sub := Sub, trailers_md := TMd, timer := Time
     E = E0#{trailers => TMd ++ maps:get(trailers, E0, [])},
     _ = Timer =/= undefined andalso erlang:cancel_timer(Timer),
     bg_telemetry:stop(bg_telemetry:server_rpc(), T0, Meta#{status => maps:get(status, E)}),
-    cz_ended(maps:get(status, E) =:= ok, St),
+    %% 正常结束：发出了带 END_STREAM 的 trailers，socket 上的流算成功（A14），调用按状态算
+    cz_ended(maps:get(status, E) =:= ok, true, St),
     {Cmds, St1} = finish_cmds(E, Sent, Sub, log_trailer(E, St)),
     {Cmds ++ [stop], St1#{finished := true, timer := undefined}}.
 
@@ -479,7 +480,7 @@ terminate(_Sid, _Reason, #{finished := true}) -> ok;
 terminate(_Sid, _Reason, #{handler := Pid, ref := Ref, timer := Timer, t0 := T0, meta := Meta} = St) ->
     _ = Timer =/= undefined andalso erlang:cancel_timer(Timer),
     _ = bg_binlog:cancel(maps:get(binlog, St, undefined)),
-    cz_ended(false, St),
+    cz_ended(false, false, St),
     Pid ! {bgs, Ref, cancel},
     exit(Pid, {shutdown, cancelled}),
     bg_telemetry:stop(bg_telemetry:server_rpc(), T0, Meta#{status => cancelled}),

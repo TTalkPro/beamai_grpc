@@ -74,7 +74,9 @@ child_spec(Name, Target, Opts) ->
         {ok, _} -> ok;
         {error, R} -> erlang:error(R)
     end,
-    #{id => Name, start => {bgc_channel_sup, start_link, [Name, Parsed, Opts]}, type => supervisor}.
+    %% 原样的 target 只给 channelz 显示用
+    #{id => Name, start => {bgc_channel_sup, start_link, [Name, Parsed, Opts#{'$target' => Target}]},
+      type => supervisor}.
 
 -doc "`idle | connecting | ready | transient_failure | shutdown`（没有这个 channel 时 `shutdown`）。".
 -spec state(term()) -> bgc_channel:state().

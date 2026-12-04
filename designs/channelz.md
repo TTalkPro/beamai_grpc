@@ -26,8 +26,12 @@ beamai_grpc_server:start(admin, #{port => 9000, services => #{}, channelz => tru
 | Subchannel | subchannel 进程起来时 / 退出，父实体是 Channel | 状态、地址、calls 计数（**按尝试**计，重试 / hedge 各算一次）；trace：创建、状态变化 |
 | socket（client） | gun 连接连上时 / gun 进程退出，父实体是 Subchannel | 同 server socket（最近开流是本端），另有 `remote_name`；TLS 时带密码套件名与对端证书 |
 
-- 计数口径：服务端在 init 里就拒绝的请求（405 / 415 / 方法不存在等）不计；succeeded 是以 OK 结束的，
-  其余（含取消、deadline）都算 failed。channel 的 calls 是应用看到的调用，subchannel 与 socket 按尝试。
+- 计数口径：服务端在 init 里就拒绝的请求（405 / 415 / 方法不存在等）不计。calls（server、channel、subchannel）
+  按 gRPC 状态：以 OK 结束的算 succeeded，其余（含取消、deadline）算 failed。socket 上的 streams 按 A14：
+  服务端发出了 END_STREAM（trailers，不管状态）、客户端收到了 END_STREAM 算 succeeded，RST / 断开算 failed。
+  channel 的 calls 是应用看到的调用，subchannel 与 socket 按尝试。
+- channel 的 target 是用户写的 target（`dns:///h:443`、`h:p`、多个地址用 `,` 连接）。
+- 列表与分页按 id 升序。
 - 没有流的 server 连接看不到（第一个流到来时才登记）。
 - client socket 的计数放在 subchannel 的计数器里，换连接时清零；GOAWAY 之后还在排空的旧连接仍会登记，
   但它的计数并进了新连接。

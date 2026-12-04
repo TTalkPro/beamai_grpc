@@ -693,7 +693,8 @@ binlog_unary(_Config) ->
     ?assertEqual(Md, [KV || {<<"x-", _/binary>>, _} = KV <- md(SH)]),
     ?assertEqual(Md, [KV || {<<"x-", _/binary>>, _} = KV <- md(CH)]),
     ?assertEqual([], [K || {<<"grpc-", _/binary>> = K, _} <- md(SH)]),
-    ?assertMatch(#{payload := {client_header, #{authority := <<"localhost:", _/binary>>}}}, CH),
+    %% authority 两边都是 host:port
+    [?assertMatch(#{payload := {client_header, #{authority := <<"localhost:", _/binary>>}}}, H) || H <- [SH, CH]],
     ?assertEqual(maps:get(payload, SM), maps:get(payload, CM)),
     ?assertEqual({message, #{length => byte_size(Wire), data => Wire}}, maps:get(payload, SSM)),
     ?assertEqual(maps:get(payload, SSM), maps:get(payload, CSM)),
@@ -846,7 +847,8 @@ channelz_tree(_Config) ->
                        socket_ref := [_]}, Sub),
         [#{socket_id := SockId}] = maps:get(socket_ref, Sub),
         {ok, #{socket := Sock}} = cz(Admin, "GetSocket", #{socket_id => SockId}),
-        ?assertMatch(#{data := #{streams_started := 4, streams_succeeded := 3, streams_failed := 1,
+        %% socket 上的流按 END_STREAM 算（A14）：失败状态的调用也是正常结束的流
+        ?assertMatch(#{data := #{streams_started := 4, streams_succeeded := 4, streams_failed := 0,
                                  messages_sent := 4, messages_received := 5,
                                  last_message_received_timestamp := _},
                        local := #{address := {tcpip_address, _}},
@@ -866,7 +868,8 @@ channelz_tree(_Config) ->
         {ok, #{socket_ref := [#{socket_id := SSId}], 'end' := true}} =
             cz(Admin, "GetServerSockets", #{server_id => SrvId}),
         {ok, #{socket := SS}} = cz(Admin, "GetSocket", #{socket_id => SSId}),
-        ?assertMatch(#{data := #{streams_started := 4, streams_succeeded := 3, streams_failed := 1,
+        %% socket 上的流按 END_STREAM 算（A14）：失败状态的调用也是正常结束的流
+        ?assertMatch(#{data := #{streams_started := 4, streams_succeeded := 4, streams_failed := 0,
                                  messages_received := 4, messages_sent := 5},
                        local := #{address := {tcpip_address, #{port := Port}}}}, SS),
         %% 分页：max_results 1 时一页一个，从下一个 id 接着取

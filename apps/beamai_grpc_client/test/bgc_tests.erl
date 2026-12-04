@@ -171,3 +171,13 @@ txt_service_config_test_() ->
      ?_assertEqual({error, multiple_grpc_config_records}, F(T([]) ++ T([]))),
      %% 选中的 serviceConfig 本身不合法
      ?_assertMatch({error, _}, F(T([#{<<"serviceConfig">> => #{<<"retryThrottling">> => #{<<"maxTokens">> => 0}}}])))].
+
+%% channelz 显示的 target：用户写的样子
+channelz_target_name_test_() ->
+    F = fun(T) -> bgc_channel:target_name(T, bgc_resolver_static, parsed) end,
+    [?_assertEqual(<<"dns:///a:1">>, F(<<"dns:///a:1">>)),
+     ?_assertEqual(<<"h:2">>, F("h:2")),
+     ?_assertEqual(<<"h:3">>, F({"h", 3})),
+     ?_assertEqual(<<"[::1]:4">>, F({{0,0,0,0,0,0,0,1}, 4})),
+     ?_assertEqual(<<"a:1,127.0.0.1:2">>, F([{"a", 1}, {{127,0,0,1}, 2}])),
+     ?_assertEqual(<<"{bgc_resolver_static,parsed}">>, F({weird}))].
